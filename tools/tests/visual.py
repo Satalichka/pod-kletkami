@@ -78,7 +78,7 @@ def serve(d):
         def log_message(self, *a): pass
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(d)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return f'http://127.0.0.1:{srv.server_address[1]}/index.html'
+    return f'http://127.0.0.1:{srv.server_address[1]}/index.html?dev'
 
 async def snap(page, tag, vw, name, styles):
     await page.evaluate(STILL)

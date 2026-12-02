@@ -172,13 +172,27 @@ AFTER['a win survives a reload'] = '''() => { ''' + SAVED + '''
     bad.push('level 2 is not open on the map');
   return bad; }'''
 
+# The page as players open it: no ?dev. A save with level 1 done (no level popup at start) and the dev switch
+# «all levels open» turned on.
+PLAYER_SAVE = FRESH + "localStorage.setItem('pk3-progress', '{\"0-1\":3}'); localStorage.setItem('pk3-unlock', 'true');"
+PLAYER = '''async () => { ''' + SLEEP + SAVED + '''
+  const bad = [];
+  if ('__pk' in window) bad.push('window.__pk is there');
+  document.querySelector('#mapSettings').click(); await sleep(400);
+  if (!document.querySelector('#panel .credits')) bad.push('settings did not open');
+  if (document.querySelector('#panel .dev')) bad.push('the dev block is in settings');
+  const n3 = document.querySelector('#map .node[aria-label^="Уровень 3,"]');
+  if (!n3.classList.contains('locked')) bad.push('«all levels open» works without ?dev');
+  if (saved().unlockAll !== true) bad.push('the dev switch was dropped from the save');
+  return bad; }'''
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
     handler = functools.partial(Quiet, directory=str(ROOT))
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return f'http://127.0.0.1:{srv.server_address[1]}/index.html'
+    return f'http://127.0.0.1:{srv.server_address[1]}/index.html?dev'
 
 async def main():
     url = serve(); daily = {}
@@ -201,6 +215,9 @@ async def main():
                 failed += not ok
                 print(f"{'ok  ' if ok else 'FAIL'} [{vw}x{vh}] {name}" + ('' if ok else f": {res[:3]}"))
             daily[vw] = await page.evaluate("sessionStorage.getItem('pk-test-daily') || ''")
+            await page.goto(url.replace('?dev', '')); await page.evaluate(PLAYER_SAVE); await page.reload(); await page.wait_for_timeout(300)
+            res = await page.evaluate(PLAYER); failed += bool(res)
+            print(f"{'FAIL' if res else 'ok  '} [{vw}x{vh}] without ?dev: no debug tools" + (f": {res[:3]}" if res else ''))
             if errors: failed += 1; print(f'FAIL [{vw}x{vh}] page errors: {errors[:5]}')
             await page.close()
         await browser.close()

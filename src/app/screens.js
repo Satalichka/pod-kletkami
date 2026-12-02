@@ -1,5 +1,5 @@
 /* «Под клетками» — popups: level, win, chapter, lose, calendar, gallery, shop, chest, settings, pause. */
-import {$, plural, reduceMotion} from './util.js';
+import {$, DEV, plural, reduceMotion} from './util.js';
 import {addCoins, showGain, syncCoins} from './economy.js';
 import {BLOTS, I} from './icons.js';
 import {BOOSTERS, BOOST_FROM, CHEST_REWARD, CHEST_SIZE, CUPS, LEVELS, MONTHS_NOM, PRICES, RULES, STREAK_STEPS, dateOf, dayTitle, gnum, levelCfg, todayKey} from './config.js';
@@ -249,19 +249,20 @@ export function openSettings(){
     html:`<div class="rows">
       <div class="srow"><span>Звук</span><button class="switch" role="switch" data-sw="sound" aria-checked="${soundOn}" aria-label="Звук"></button></div>
       <div class="srow"><span>Музыка</span><button class="switch" role="switch" data-sw="music" aria-checked="${musicOn}" aria-label="Музыка"></button></div>
-    </div>
+    </div>${DEV ? `
     <div class="dev"><small>Для теста прототипа</small>
       <button data-dev="unlock">${save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'}</button>
       <button data-dev="coins">+100 монет</button>
       <button data-dev="tut">Обучение заново</button>
       <button data-dev="reset">Сбросить прогресс</button>
-    </div>
+    </div>` : ''}
     <p class="credits">3D-модели: KayKit от Kay Lousberg и Stylized Nature MegaKit от Quaternius (CC0). Интерфейс: CrispKit от anipixels.</p>`
   });
   p.querySelectorAll('[data-sw]').forEach(sw => sw.addEventListener('click', () => {
     const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); sClick();
     if (sw.dataset.sw === 'sound') setSound(on); else setMusic(on);
   }));
+  if (!DEV) return;
   p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; renderMap(); });
   p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
   p.querySelector('[data-dev="tut"]').addEventListener('click', () => { resetTutorial(); closePopup(true); openLevel(0, 1); });

@@ -1,7 +1,7 @@
 /* «Под клетками» — what the player keeps between visits (save object) and progress questions (stars, open levels, chest). */
 import * as L from '../levels.js';
 import {BOOSTERS, CHEST_SIZE, LEVELS, STREAK_STEPS} from './config.js';
-import {store} from './util.js';
+import {DEV, store} from './util.js';
 
 /* =========================================================
    State
@@ -71,12 +71,13 @@ export function resetSave(){
   persist();
 }
 export const freeBoosts = () => BOOSTERS.filter((b, k) => save.streak >= STREAK_STEPS[k]).map(b => b.id);
-export const dailyOpen = () => save.unlockAll || isDone(0, 3);
+const unlocked = () => DEV && save.unlockAll;   // the dev switch is kept in the save but works only in dev mode
+export const dailyOpen = () => unlocked() || isDone(0, 3);
 export const key = (ch, lvl) => `${ch}-${lvl}`;
 export const starsOf = (ch, lvl) => +save.progress[key(ch, lvl)] || 0;
 export const isDone = (ch, lvl) => starsOf(ch, lvl) > 0;
-const chapterOpen = ch => ch === 0 || save.unlockAll || isDone(ch - 1, LEVELS);
-export const levelOpen = (ch, lvl) => chapterOpen(ch) && (lvl === 1 || save.unlockAll || isDone(ch, lvl - 1));
+const chapterOpen = ch => ch === 0 || unlocked() || isDone(ch - 1, LEVELS);
+export const levelOpen = (ch, lvl) => chapterOpen(ch) && (lvl === 1 || unlocked() || isDone(ch, lvl - 1));
 export function frontier(){
   for (let ch = 0; ch < L.CHAPTER_COUNT; ch++) for (let l = 1; l <= LEVELS; l++) if (levelOpen(ch, l) && !isDone(ch, l)) return {ch, lvl:l};
   return {ch:L.CHAPTER_COUNT - 1, lvl:LEVELS};
