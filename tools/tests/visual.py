@@ -1,4 +1,5 @@
-"""Visual diff for «Под клетками»: the same screens from two versions of the game, compared pixel by pixel.
+"""Visual diff for «Под клетками»: the same screens from two versions of the game, compared pixel by pixel
+and by the computed style of every element.
 
 For refactors that must not change the look (CSS cleanup, module moves, storage changes):
 
@@ -8,25 +9,63 @@ For refactors that must not change the look (CSS cleanup, module moves, storage 
 
     CHROME=/usr/bin/google-chrome python3 tools/tests/visual.py OLD_DIR [NEW_DIR]
 
-Screens: the map and the popups that do not depend on chance (level, hard level, settings, calendar, gallery,
-shop, chest), at 375×812 and 1280×900, from the same save. Animations are switched off.
-The board itself is not compared: its tiles get a random tint on every start.
-Diff images go to /tmp/pk-visual. Exit code 1 if any screen differs.
+Screens: the map and its popups (level, hard level, settings, calendar, gallery, shop, chest), boards (a level,
+a hard level, the daily picture), pause, loss, win and the first-level tutorial, at 375×812 and 1280×900.
+Boards use fixed seeds, the clock shows 0:00, animations are off and reduced motion is on (no confetti, no brush).
+Both versions must have the same DOM: the style check compares element by element.
+Diff images and style diffs go to /tmp/pk-visual. Exit code 1 if anything differs.
 """
-import asyncio, os, sys, pathlib, threading, functools, http.server
+import asyncio, json, os, re, sys, pathlib, threading, functools, http.server
 from playwright.async_api import async_playwright
 from PIL import Image, ImageChops
 
 NEW = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else pathlib.Path(__file__).resolve().parents[2])
 OLD = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 OUT = pathlib.Path('/tmp/pk-visual')
-SCREENS = [('map', ''), ('level', '__pk.openLevel(0, 5)'), ('hard', '__pk.openLevel(0, 6)'), ('settings', '__pk.openSettings()'),
-           ('calendar', '__pk.openCalendar()'), ('gallery', '__pk.openGallery(0)'), ('shop', '__pk.openShop()'), ('chest', '__pk.openChest()')]
+
+SLEEP = 'const sleep = ms => new Promise(r => setTimeout(r, ms));'
+# A tap on a board cell the way the game sees it.
+TAP = ("const tap = i => { const c = document.querySelectorAll('#grid .cell')[i], o = {bubbles:true, button:0, pointerType:'mouse', isPrimary:true};"
+       " c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); };")
+def js(body): return f'async () => {{ {SLEEP} {TAP} {body} }}'
+CLOSE = "document.querySelector('#modal').hidden = true;"
+# (name, script, wait ms). Each runs on the page as the last one left it.
+SCREENS = [
+    ('map', None, 0),
+    ('level', '__pk.openLevel(0, 5)', 500),
+    ('hard', '__pk.openLevel(0, 6)', 500),
+    ('settings', '__pk.openSettings()', 500),
+    ('calendar', '__pk.openCalendar()', 500),
+    ('gallery', '__pk.openGallery(0)', 500),
+    ('shop', '__pk.openShop()', 500),
+    ('chest', '__pk.openChest()', 500),
+    ('board', js(CLOSE + "__pk.startLevel(0, 5, [], 12345); await sleep(300); tap(40); await sleep(900);"), 0),
+    ('pause', js("__pk.openPause(); await sleep(500);"), 0),
+    ('lose', js(CLOSE + "const G = __pk.G; G.hearts = 1; __pk.hitMine(G.mine.indexOf(1)); await sleep(700);"), 0),
+    ('board-hard', js(CLOSE + "__pk.startLevel(0, 6, ['flags'], 777); await sleep(300); tap(45); await sleep(1500);"), 0),
+    ('win', js(CLOSE + "__pk.startLevel(0, 2, [], 4242); await sleep(300); tap(30); await sleep(700); __pk.win(); await sleep(2600);"), 0),
+    ('daily', js(CLOSE + "__pk.startDaily('2026-12-01'); await sleep(1200);"), 0),
+]
 # A fixed save: a few levels done (level 6, a hard one, is open), some coins, one daily picture.
 SAVE = ("localStorage.clear(); localStorage.setItem('pk8-tut', 'true');"
         "localStorage.setItem('pk3-progress', JSON.stringify({'0-1':3, '0-2':2, '0-3':3, '0-4':1, '0-5':3}));"
         "localStorage.setItem('pk3-coins', '120'); localStorage.setItem('pk6-daily', JSON.stringify({'2026-12-01':3}));")
+# The first visit: the level 1 popup opens by itself; the tutorial board is started with a fixed seed.
+TUTORIAL = js(CLOSE + "__pk.startLevel(0, 1, [], 999); await sleep(900);")
 FREEZE = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
+# The clock is the only thing on a board that depends on time.
+STILL = "if (__pk.G){ __pk.G.elapsed = 0; const t = document.querySelector('#timeHud span'); if (t) t.textContent = '0:00'; }"
+# Computed style of every element (and of its ::before/::after when they exist), keyed by its place in the DOM.
+STYLES = '''() => {
+  const out = {}, gone = cs => cs.display === 'none' || cs.content === 'none' || cs.content === 'normal';
+  const take = cs => { const o = {}; for (let k = 0; k < cs.length; k++){ const p = cs[k]; o[p] = cs.getPropertyValue(p); } return o; };
+  const walk = (el, path) => {
+    out[path] = take(getComputedStyle(el));
+    for (const ps of ['::before', '::after']){ const cs = getComputedStyle(el, ps); if (!gone(cs)) out[path + ps] = take(cs); }
+    if (el.tagName.toLowerCase() === 'svg') return;   // icon internals: drawn by the icons, not by the stylesheet
+    [...el.children].forEach((c, i) => walk(c, `${path}>${c.tagName.toLowerCase()}${c.id ? '#' + c.id : ''}:${i}`));
+  };
+  walk(document.body, 'body'); return out; }'''
 
 def serve(d):
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -35,36 +74,67 @@ def serve(d):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{srv.server_address[1]}/index.html'
 
+async def snap(page, tag, vw, name, styles):
+    await page.evaluate(STILL)
+    await page.screenshot(path=str(OUT / f'{tag}_{vw}_{name}.png'))
+    styles[name] = await page.evaluate(STYLES)
+
 async def shots(browser, url, tag, vw, vh):
-    page = await browser.new_page(viewport={'width': vw, 'height': vh}); errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    await page.route('**/*', lambda r: r.abort() if 'fonts.g' in r.request.url else r.continue_())   # same fallback font on both sides
-    await page.goto(url); await page.evaluate(SAVE); await page.reload(); await page.wait_for_timeout(1500)
-    await page.add_style_tag(content=FREEZE)
-    for name, js in SCREENS:
-        if js: await page.evaluate(js)
-        await page.wait_for_timeout(500)
-        await page.screenshot(path=str(OUT / f'{tag}_{vw}_{name}.png'))
-        await page.evaluate("document.querySelector('#modal').hidden = true")
-    await page.close(); return errors
+    styles, errors = {}, []
+    async def open_page(save):
+        page = await browser.new_page(viewport={'width': vw, 'height': vh}, reduced_motion='reduce')
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        await page.route('**/*', lambda r: r.abort() if 'fonts.g' in r.request.url else r.continue_())   # same fallback font on both sides
+        await page.goto(url); await page.evaluate(save); await page.reload(); await page.wait_for_timeout(1500)
+        await page.add_style_tag(content=FREEZE)
+        return page
+    page = await open_page(SAVE)
+    for name, script, wait in SCREENS:
+        if script: await page.evaluate(script)
+        await page.wait_for_timeout(wait or 100)
+        await snap(page, tag, vw, name, styles)
+        if not script or not script.startswith('async'): await page.evaluate(CLOSE)
+    await page.close()
+    page = await open_page("localStorage.clear();")
+    await page.evaluate(TUTORIAL); await snap(page, tag, vw, 'tutorial', styles)
+    await page.close()
+    return styles, errors
+
+def style_diff(a, b):
+    """Differences between two style maps: elements only on one side, and properties that changed.
+    Image addresses differ by the server's port only, so the origin is left out."""
+    host = lambda v: re.sub(r'https?://127\.0\.0\.1:\d+', '', v) if v else v
+    out = []
+    for path in sorted(set(a) | set(b)):
+        if path not in a or path not in b: out.append((path, 'only in ' + ('new' if path in b else 'old'), '', '')); continue
+        for p in sorted(set(a[path]) | set(b[path])):
+            if host(a[path].get(p)) != host(b[path].get(p)): out.append((path, p, a[path].get(p), b[path].get(p)))
+    return out
 
 async def main():
     if not OLD: print(__doc__); sys.exit(2)
     OUT.mkdir(exist_ok=True)
     old, new = serve(OLD), serve(NEW); exe = os.environ.get('CHROME'); bad = 0
+    names = [s[0] for s in SCREENS] + ['tutorial']
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else await p.chromium.launch()
         for vw, vh in [(375, 812), (1280, 900)]:
-            e1 = await shots(browser, old, 'old', vw, vh); e2 = await shots(browser, new, 'new', vw, vh)
-            for name, _ in SCREENS:
+            (s1, e1), (s2, e2) = await shots(browser, old, 'old', vw, vh), await shots(browser, new, 'new', vw, vh)
+            for name in names:
                 a = Image.open(OUT / f'old_{vw}_{name}.png').convert('RGB'); b = Image.open(OUT / f'new_{vw}_{name}.png').convert('RGB')
                 d = ImageChops.difference(a, b); n = sum(1 for px in d.get_flattened_data() if max(px) > 24) if hasattr(d, 'get_flattened_data') else sum(1 for px in d.getdata() if max(px) > 24)
-                if n: bad += 1; d.point(lambda v: 255 if v > 24 else 0).save(OUT / f'diff_{vw}_{name}.png')
-                print(f"{'same' if not n else 'DIFF'} [{vw}x{vh}] {name}" + (f': {n} px, box {d.getbbox()}' if n else ''))
+                if n: d.point(lambda v: 255 if v > 24 else 0).save(OUT / f'diff_{vw}_{name}.png')
+                sd = style_diff(s1[name], s2[name])
+                if sd: (OUT / f'styles_{vw}_{name}.json').write_text(json.dumps(sd, ensure_ascii=False, indent=1))
+                bad += bool(n) + bool(sd)
+                msg = []
+                if n: msg.append(f'{n} px, box {d.getbbox()}')
+                if sd: msg.append(f'{len(sd)} style differences, e.g. {sd[0]}')
+                print(f"{'same' if not msg else 'DIFF'} [{vw}x{vh}] {name}" + (': ' + '; '.join(msg) if msg else ''))
             for tag, e in (('old', e1), ('new', e2)):
                 if e: bad += 1; print(f'page errors in {tag} [{vw}x{vh}]: {e[:3]}')
         await browser.close()
-    print('no visual changes' if not bad else f'{bad} differences, images in {OUT}')
+    print('no visual changes' if not bad else f'{bad} differences, images and style diffs in {OUT}')
     sys.exit(1 if bad else 0)
 
 asyncio.run(main())

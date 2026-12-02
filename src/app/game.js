@@ -75,9 +75,10 @@ function say(text, sticky){
   clearTimeout(msgT); if (!sticky && text) msgT = setTimeout(() => say(G && !G.started ? START_MSG : '', true), 1800);
 }
 // A board comes either from a chapter level or from a calendar day.
-export function startLevel(ch, lvl, boost = []){
+// `seed` is for tests and for replaying a reported board; players always get a random one.
+export function startLevel(ch, lvl, boost = [], seed = null){
   startBoard({kind:'level', ch, lvl, cfg:levelCfg(ch, lvl), art:levelArt(ch, lvl), artKey:key(ch, lvl), name:levelName(ch, lvl),
-              title:`Уровень ${gnum(ch, lvl)}`, fresh:!isDone(ch, lvl), boost});
+              title:`Уровень ${gnum(ch, lvl)}`, fresh:!isDone(ch, lvl), boost, seed});
 }
 export function startDaily(dk){
   const cfg = dailyCfg(dk), first = L.dailyStart(cfg);
@@ -118,8 +119,9 @@ function resetView(){
   grid.style.setProperty('--cols', G.cols); grid.style.setProperty('--rows', G.rows);
   grid.style.opacity = ''; grid.innerHTML = ''; cells = [];
   mask.style.transition = 'none'; mask.style.opacity = '0'; mctx.clearRect(0, 0, mask.width, mask.height);
-  const frag = document.createDocumentFragment();
-  for (let i = 0; i < G.N; i++){ const el = document.createElement('div'); el.className = 'cell'; el.dataset.i = i; el.style.setProperty('--tb', (.95 + Math.random() * .1).toFixed(3)); frag.appendChild(el); cells.push(el); }
+  // Tiles differ slightly in tint; the tints come from the board's seed, so the same board always looks the same.
+  const frag = document.createDocumentFragment(), tint = E.mulberry32(G.seed ^ 0x5bd1e995);
+  for (let i = 0; i < G.N; i++){ const el = document.createElement('div'); el.className = 'cell'; el.dataset.i = i; el.style.setProperty('--tb', (.95 + tint() * .1).toFixed(3)); frag.appendChild(el); cells.push(el); }
   grid.appendChild(frag);
   board.classList.remove('won'); board.querySelectorAll('.spot,.target,.proof').forEach(e => e.remove());
   lastAct = performance.now(); coachShown = false; hideNudge(); prevHearts = G.hearts;
@@ -174,14 +176,15 @@ export async function begin(i){
   if (G !== g) return false;
   g.pending = false; g.first = i; g.mine = r.mine; g.adj = r.adj; g.adv = r.adv; g.M = r.mines;
   if (r.short || r.relaxed) console.warn(`[pk] board easier than planned (seed ${g.seed}, first ${i}): adv ${r.adv} < ${g.cfg.minAdv}${r.relaxed ? ', relaxed' : ''}, ${g.cols}x${g.rows}, ${g.M} blots`);
-  const banned = new Set([i, ...NB[i]]), c = [];
+  // Coins under cells and bonus flags are placed from the board's seed too: the same board is the same game.
+  const banned = new Set([i, ...NB[i]]), c = [], rng = E.mulberry32(g.seed ^ 0x27d4eb2f);
   for (let k = 0; k < G.N; k++) if (!G.mine[k] && !banned.has(k)) c.push(k);
-  for (let k = 0; k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(Math.random() * c.length), 1)[0]);
+  for (let k = 0; k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(rng() * c.length), 1)[0]);
   G.started = true; lastTick = performance.now();
   say('', true); updateHUD();
   if (G.boost.has('flags')){
     const r0 = Math.floor(i / G.cols), c0 = i % G.cols, ms = [];
-    for (let k = 0; k < G.N; k++) if (G.mine[k]) ms.push([k, Math.hypot(Math.floor(k / G.cols) - r0, k % G.cols - c0) + Math.random() * 1.5]);
+    for (let k = 0; k < G.N; k++) if (G.mine[k]) ms.push([k, Math.hypot(Math.floor(k / G.cols) - r0, k % G.cols - c0) + rng() * 1.5]);
     ms.sort((a, b) => a[1] - b[1]).slice(0, 3).forEach(([k], n) => { G.given.add(k); G.st[k] = 2; later(500 + n * 220, () => { renderCell(k); sFlag(true); }); });
   }
   return true;
@@ -420,8 +423,9 @@ export function burnStreak(){ if (streakAtStake() && !G.over){ save.streak = 0; 
 function lose(){
   if (streakAtStake()){ G.streakBefore = save.streak; save.streak = 0; persist(); }
   G.over = true; hideNudge();
+  const rng = E.mulberry32(G.seed ^ 0x1b873593);   // the order the blots show up in, the same for the same board
   for (let i = 0; i < G.N; i++){
-    if (G.mine[i] && G.st[i] === 0){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (Math.random() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
+    if (G.mine[i] && G.st[i] === 0){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (rng() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
     if (!G.mine[i] && G.st[i] === 2) cells[i].classList.add('wrong');
     cells[i].classList.remove('ready');
   }
