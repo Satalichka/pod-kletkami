@@ -1097,7 +1097,6 @@ let progress = store.get('pk3-progress', {}); if (!progress || typeof progress !
 let coins = +store.get('pk3-coins', 60) || 0;
 let hintInv = +store.get('pk3-scan', 1) || 0;
 let chestsOpened = +store.get('pk5-chests', 0) || 0;
-let assist = store.get('pk3-assist', false) === true;
 let unlockAll = store.get('pk3-unlock', false) === true;
 let soundOn = store.get('pk3-sound', true) !== false;
 let streak = +store.get('pk6-streak', 0) || 0;
@@ -1461,7 +1460,6 @@ function say(text, sticky){
   m.classList.remove('pop'); void m.offsetWidth; if (text) m.classList.add('pop');
   clearTimeout(msgT); if (!sticky && text) msgT = setTimeout(() => say(G && !G.started ? START_MSG : '', true), 1800);
 }
-function effective(cfg){ return assist ? {...cfg, rings:true, fade:true, free:Math.max(3, cfg.free), hearts:Math.max(3, cfg.hearts)} : cfg; }
 // A board comes either from a chapter level or from a calendar day.
 function startLevel(ch, lvl, boost = []){
   startBoard({kind:'level', ch, lvl, cfg:levelCfg(ch, lvl), art:levelArt(ch, lvl), artKey:key(ch, lvl), name:levelName(ch, lvl),
@@ -1477,7 +1475,7 @@ function restartCurrent(){
 }
 function startBoard(spec){
   endSession(); closePopup(true);
-  const cfg = spec.cfg, boost = new Set(spec.boost), N = cfg.cols * cfg.rows, eff0 = effective(cfg), eff = boost.has('life') ? {...eff0, hearts:eff0.hearts + 1} : eff0;
+  const cfg = spec.cfg, boost = new Set(spec.boost), N = cfg.cols * cfg.rows, eff = boost.has('life') ? {...cfg, hearts:cfg.hearts + 1} : cfg;
   G = {...spec, boost, cfg, eff, rows:cfg.rows, cols:cfg.cols, M:cfg.mines, N, mine:new Uint8Array(N), adj:new Int8Array(N), st:new Uint8Array(N),
        given:new Set(),
        started:false, over:false, won:false, hearts:eff.hearts, free:eff.free, hintsUsed:0, mistakes:0, elapsed:0, first:-1, adv:0,
@@ -1917,7 +1915,7 @@ function streakHTML(fresh = -1){
 }
 function openLevel(ch, lvl){
   if (!levelOpen(ch, lvl)){ mapToast(lvl === 1 ? `Откроется после главы «${CHAPTERS[ch - 1].name}»` : `Сначала пройдите уровень ${gnum(ch, lvl) - 1}`); return; }
-  const cfg = levelCfg(ch, lvl), eff = effective(cfg), best = starsOf(ch, lvl), rule = RULES[key(ch, lvl)];
+  const cfg = levelCfg(ch, lvl), best = starsOf(ch, lvl), rule = RULES[key(ch, lvl)];
   const withBoost = ch > 0 || lvl >= BOOST_FROM, free = withBoost ? freeBoosts() : [], picked = new Set(free);
   const p = openPopup({
     title:`Уровень ${gnum(ch, lvl)}`, tier:cfg.tier, sub:tierSub(cfg.tier),
@@ -1925,7 +1923,7 @@ function openLevel(ch, lvl){
       ${best ? starsRow(best, 'sm') : ''}
       <div class="preview${withBoost ? ' short' : ''}"><canvas></canvas>${best ? '' : '<div class="q">?</div>'}</div>
       ${best ? `<p class="pname">«${levelName(ch, lvl)}»</p>` : ''}
-      <div class="facts">${I.grid}<span>${cfg.cols}×${cfg.rows}</span><i></i>${BLOTS[1]}<span>${cfg.mines}</span><i></i>${I.heart}<span>${eff.hearts}</span></div>
+      <div class="facts">${I.grid}<span>${cfg.cols}×${cfg.rows}</span><i></i>${BLOTS[1]}<span>${cfg.mines}</span><i></i>${I.heart}<span>${cfg.hearts}</span></div>
       ${rule ? `<div class="rule"><b>${ch === 0 && lvl === 1 ? 'Как играть' : 'Новое правило'}</b>${rule}</div>` : ''}
       ${withBoost ? `<div class="boostbox">${streakHTML()}<div class="boosts">${BOOSTERS.map(b => `<button class="boost${free.includes(b.id) ? ' free on' : ''}" data-b="${b.id}" aria-pressed="${free.includes(b.id)}" aria-label="${b.name}. ${b.desc}">
         <span class="bi">${boostIcon(b.id)}</span><span class="bn">${b.name}</span><span class="bp">${free.includes(b.id) ? I.flame : `${coinIc}${b.price}`}</span><span class="tick">${I.check}</span></button>`).join('')}</div></div>` : ''}`,
@@ -2161,7 +2159,6 @@ function openSettings(){
     html:`<div class="rows">
       <div class="srow"><span>Звук</span><button class="switch" role="switch" data-sw="sound" aria-checked="${soundOn}" aria-label="Звук"></button></div>
       <div class="srow"><span>Музыка</span><button class="switch" role="switch" data-sw="music" aria-checked="${musicOn}" aria-label="Музыка"></button></div>
-      <div class="srow"><span>Спокойный режим<small>Кольца, гаснущие цифры, три жизни и три подсказки на каждом уровне.</small></span><button class="switch" role="switch" data-sw="assist" aria-checked="${assist}" aria-label="Спокойный режим"></button></div>
     </div>
     <div class="dev"><small>Для теста прототипа</small>
       <button data-dev="unlock">${unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'}</button>
@@ -2173,7 +2170,7 @@ function openSettings(){
   });
   p.querySelectorAll('[data-sw]').forEach(sw => sw.addEventListener('click', () => {
     const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); sClick();
-    if (sw.dataset.sw === 'sound') setSound(on); else if (sw.dataset.sw === 'music') setMusic(on); else { assist = on; store.set('pk3-assist', on); }
+    if (sw.dataset.sw === 'sound') setSound(on); else setMusic(on);
   }));
   p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { unlockAll = !unlockAll; store.set('pk3-unlock', unlockAll); e.currentTarget.textContent = unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; buildMap(); });
   p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
