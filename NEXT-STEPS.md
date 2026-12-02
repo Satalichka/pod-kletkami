@@ -6,7 +6,7 @@
 
 | # | Шаг | Статус |
 |---|---|---|
-| 0 | Отправить историю на GitHub | ждёт автора (приложение Claude для GitHub) |
+| 0 | Отправить историю на GitHub | сделано 2 декабря (`main` и метка `v17`) |
 | 1 | Сохранения в одном ключе с версией | следующий |
 | 2 | Чистка CSS | |
 | 3 | Карта без полной перестройки | |
@@ -35,7 +35,7 @@ git worktree add /tmp/pk-base HEAD && python3 tools/tests/visual.py /tmp/pk-base
 ```
 Должно быть «no visual changes». Для видимых изменений — скриншоты 375×812 и десктопа глазами, все состояния (lessons, п. 5).
 
-**Где что запускается (сессия Claude).** Папка проекта лежит на машине автора; `device_bash` — Linux-VM с этой папкой: там есть git и Node, нет Playwright и сети для npm. Браузерные тесты, eslint и визуальное сравнение — в облачном контейнере (там Chrome, Playwright, eslint в `/opt/node-tools`). Перенос в контейнер: в папке проекта `git bundle create pk.bundle --all` → `device_stage_files` → в контейнере `git clone pk.bundle` → удалить `pk.bundle` из папки. Правки возвращаются файлами через `device_commit_files`, коммит — на машине автора (`device_bash`). Удаление в папке требует разрешения (`device_request_delete_permission`), git без него оставляет lock-файлы.
+**Где что запускается.** Сессия Claude Code работает прямо на Mac автора в папке проекта: здесь есть git (с доступом к GitHub), Node и Python. Playwright пока не установлен, поэтому `npm run test:browser` и `visual.py` не запустятся, пока не поставить `pip install playwright && playwright install chromium`. Игру смотреть во встроенном браузере: сервер описан в `.claude/launch.json` (порт 8766).
 
 **Правила кода** (подробно в HANDOFF, раздел 3):
 - Переменную модуля меняет только её модуль; остальным — функция или поле объекта.
@@ -50,11 +50,9 @@ git worktree add /tmp/pk-base HEAD && python3 tools/tests/visual.py /tmp/pk-base
 
 ## 0. GitHub
 
-Репозиторий `Satalichka/pod-kletkami` (приватный) создан и пуст, локально прописан как `origin`. Отправка из сессии отклоняется: на репозитории нет приложения Claude для GitHub.
+Сделано 2 декабря 2026: `main` и метка `v17` отправлены в `Satalichka/pod-kletkami` (приватный), `main` следит за `origin/main`. Дальше отправлять после каждого шага: `git push` (новые метки — `git push origin <метка>`).
 
-**Автору:** https://github.com/apps/claude/installations/select_target → аккаунт `Satalichka` → Only select repositories → `pod-kletkami` → Install. Либо отправить самой из Терминала на своём Mac (нужен вход в GitHub): `cd ~/work/Projects/pod-kletkami && git push -u origin main --follow-tags`.
-
-**Агенту после установки:** `add_repo` (owner `Satalichka`, repo `pod-kletkami`, access `push`) → bundle из папки проекта (см. «Где что запускается») → в клоне репозитория `git fetch --update-head-ok <bundle> 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'` → `git push -u origin main --follow-tags`. Дальше отправлять после каждого шага. Когда история на GitHub, удалить `tools/history/` (её заменяет git).
+Осталось: удалить `tools/history/` (её заменяет git; `v17-patch.py` и `v16-before-fixes.html` доступны в истории по метке `v17`) — отдельным коммитом, с согласия автора.
 
 ---
 
