@@ -6,13 +6,10 @@
 Needs: pip install playwright && playwright install chromium (or CHROME pointing at a Chrome binary).
 Every test starts from a clean save. Exit code 1 if anything fails.
 """
-import asyncio, os, sys, tempfile, pathlib, shutil, threading, functools, http.server, json
+import asyncio, os, sys, pathlib, threading, functools, http.server
 from playwright.async_api import async_playwright
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-GAME = (ROOT / 'pod-kletkami.html').read_text(encoding='utf-8')
-PAGE = ('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>\n' + GAME + '\n</body></html>')
+ROOT = pathlib.Path(__file__).resolve().parents[2]   # served as is: index.html, src/, ui/, sprites/
 
 SLEEP = 'const sleep = ms => new Promise(r => setTimeout(r, ms));'
 # Fresh save with the tutorial done, so level 1 does not open its tutorial popup.
@@ -101,13 +98,9 @@ test('daily picture: the same board on every play')('''async () => { ''' + SLEEP
   return sa && a === b && a.includes('1') ? [] : ['daily board differs between plays or did not open']; }''')
 
 def serve():
-    root = pathlib.Path(tempfile.mkdtemp())
-    (root / 'index.html').write_text(PAGE, encoding='utf-8')
-    for d in ('src', 'ui', 'sprites'):
-        if (ROOT / d).is_dir(): shutil.copytree(ROOT / d, root / d)
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
-    handler = functools.partial(Quiet, directory=str(root))
+    handler = functools.partial(Quiet, directory=str(ROOT))
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{srv.server_address[1]}/index.html'

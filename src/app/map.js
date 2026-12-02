@@ -1,0 +1,268 @@
+/* «Под клетками» — the level map: one continuous scene (road, river, bridges, props), nodes, pin, map header, transitions. */
+import {$, circ, mulberry32, pick, reduceMotion, rrect} from './util.js';
+import {albumClaimable, openChest, openLevel} from './screens.js';
+import {CHAPTERS, levelArt, paintArt} from './art.js';
+import {CHEST_SIZE, LEVELS, TIER_NAMES, gnum, levelCfg, todayKey} from './config.js';
+import {chestFill, chestReady, dailyOpen, frontier, isDone, key, levelOpen, save, starsOf} from './save.js';
+import {closePopup, tintWindow} from './ui.js';
+import {endSession, later} from './session.js';
+import {G, hideNudge, tutPlace} from './game.js';
+import {I} from './icons.js';
+import {IMG, SET, SPR, spritesLoaded} from './sprites.js';
+import {musicChapter, sClick} from './audio.js';
+import {renderCoins} from './economy.js';
+
+function renderDailyBtn(){
+  const b = $('#dailyBtn'), open = dailyOpen();
+  b.innerHTML = I.cal.replace('DAY', new Date().getDate()) + (open && !save.daily[todayKey()] ? '<span class="dot"></span>' : '');
+  b.classList.toggle('locked', !open);
+}
+export function renderSide(){ $('#galleryBtn').innerHTML = I.frame + (albumClaimable() ? '<span class="dot"></span>' : ''); }
+/* =========================================================
+   Map: one continuous picture. A single smooth road, a single river weaving along it,
+   chapters blending into each other, 3D props placed on the land.
+   ========================================================= */
+const MAPC = {spacing:104, river:70, top:220, bottom:170, blend:260, chunk:1500};
+const CROSS = [3, 8, 13, 17, 22, 27, 32];
+              // the river crosses the road after these levels
+const NLEV = CHAPTERS.length * LEVELS;
+const nodeYbG = g => MAPC.bottom + (g - 1) * MAPC.spacing + CROSS.filter(c => c < g).length * MAPC.river;
+const totalH = nodeYbG(NLEV) + MAPC.top;
+let mapW = 0, nodeEls = {}, pinEl = null;
+function nodePos(ch, lvl){
+  const g = ch * LEVELS + lvl, amp = Math.min(mapW, 560) * .3;
+  return {x: mapW / 2 + Math.sin((g - 1) * .55 + .3) * amp, y: totalH - nodeYbG(g)};
+}
+const MAPPAL = [
+  {grass:'#8ED15C', grassD:'#74BF49', grassL:'#AEE57B', tuft:'#5FA83B', bank:'#B98A55', bankD:'#7E5531', water:'#5DCBEE', waterD:'#3AA7DA', foam:'#F2FDFF', road:'#F5E2AB', roadE:'#CFAA6E', stone:['#E2C98E','#FFF3CC'], dots:['#FFFFFF','#FF9EC4','#FFE36E'], lily:'#5DB84A'},
+  {grass:'#F2B246', grassD:'#E39A30', grassL:'#F9CD72', tuft:'#CF8320', bank:'#B0703F', bankD:'#743F20', water:'#56C7C7', waterD:'#2E9DA5', foam:'#F1FFFD', road:'#FCEBC0', roadE:'#D5A85F', stone:['#ECD199','#FFF5DA'], dots:['#E8552E','#FFDD55','#C8411F'], lily:'#7FB33C'},
+  {grass:'#5E4DA0', grassD:'#4D3D8B', grassL:'#7A67BA', tuft:'#42347B', bank:'#45387C', bankD:'#2A2156', water:'#3E50AA', waterD:'#27347C', foam:'#B2C2FF', road:'#9384D2', roadE:'#5A4B9C', stone:['#7D6EBF','#B6AAEA'], dots:['#8CF5FF','#C9A8FF','#FFE27A'], lily:'#3E9C86'}
+];
+function mixHex(a, b, t){ const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16);
+  const c = [16, 8, 0].map(sh => Math.round(((p >> sh) & 255) * (1 - t) + ((q >> sh) & 255) * t)); return `rgb(${c[0]},${c[1]},${c[2]})`; }
+const chapterEdgeY = ch => (nodePos(ch - 1, LEVELS).y + nodePos(ch, 1).y) / 2;
+function chapterAt(y){
+  let c = 0;
+  for (let ch = 1; ch < CHAPTERS.length; ch++){ let t = Math.min(1, Math.max(0, (chapterEdgeY(ch) - y) / (2 * MAPC.blend) + .5)); c += t * t * (3 - 2 * t); }
+  return c;
+}
+function palAt(y, k){ const c = chapterAt(y), i = Math.min(CHAPTERS.length - 1, Math.floor(c)), j = Math.min(CHAPTERS.length - 1, i + 1); return mixHex(MAPPAL[i][k], MAPPAL[j][k], c - i); }
+const chapterPick = (y, r) => { const c = chapterAt(y), i = Math.floor(c); return Math.min(CHAPTERS.length - 1, r() < c - i ? i + 1 : i); };
+function catmull(P, step){
+  const out = [];
+  for (let i = 0; i < P.length - 1; i++){
+    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+    const n = Math.max(4, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / step));
+    for (let k = i ? 1 : 0; k <= n; k++){ const t = k / n, t2 = t * t, t3 = t2 * t;
+      out.push({x:.5 * (2*p1.x + (-p0.x + p2.x)*t + (2*p0.x - 5*p1.x + 4*p2.x - p3.x)*t2 + (-p0.x + 3*p1.x - 3*p2.x + p3.x)*t3),
+                y:.5 * (2*p1.y + (-p0.y + p2.y)*t + (2*p0.y - 5*p1.y + 4*p2.y - p3.y)*t2 + (-p0.y + 3*p1.y - 3*p2.y + p3.y)*t3)}); }
+  }
+  return out;
+}
+const tracePath = (ctx, L) => { ctx.beginPath(); L.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); };
+function offsetLine(L, d){ return L.map((p, i) => { const a = L[Math.max(0, i - 1)], b = L[Math.min(L.length - 1, i + 1)], ang = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; return {x:p.x + Math.cos(ang) * d, y:p.y + Math.sin(ang) * d}; }); }
+export let SCENE = null;
+function buildScene(){
+  const W = mapW, fit = Math.min(1, W / 520), r = mulberry32(4242);
+  const nodes = []; for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++) nodes.push(nodePos(ch, l));
+  const road = catmull([{x:nodes[0].x - 40, y:totalH + 120}, ...nodes, {x:nodes[nodes.length - 1].x + 40, y:-120}], 6);
+  const roadXAt = y => { let lo = 0, hi = road.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (road[m].y > y) lo = m; else hi = m; } const a = road[lo], b = road[hi], t = (a.y - y) / Math.max(1e-6, a.y - b.y); return a.x + (b.x - a.x) * Math.min(1, Math.max(0, t)); };
+  const crossY = CROSS.map(g => totalH - (nodeYbG(g) + nodeYbG(g + 1)) / 2);
+  const A = Math.max(185, W * .42), hw = 100, river = [];
+  for (let y = totalH + 80; y >= -80; y -= 7){
+    let kBelow = crossY.filter(cy => cy > y).length, D = A * (kBelow % 2 ? -1 : 1);
+    for (const cy of crossY){ if (Math.abs(y - cy) < hw){ const sb = (crossY.filter(c2 => c2 > cy + hw - 1e-6).length % 2) ? -1 : 1, u = (cy + hw - y) / (2 * hw); D = A * sb * Math.cos(Math.PI * u); } }
+    D += Math.sin(y / 85) * 18 + Math.sin(y / 230) * 22;
+    river.push({x:roadXAt(y) + D, y});
+  }
+  // soften the bends: several box-blur passes over the river's x so no sharp corners remain
+  for (let pass = 0; pass < 5; pass++){
+    const xs = river.map(p => p.x);
+    for (let i = 0; i < river.length; i++){ let sum = 0, n = 0; for (let k = -11; k <= 11; k++){ const j = i + k; if (j < 0 || j >= river.length) continue; sum += xs[j]; n++; } river[i].x = sum / n; }
+  }
+  const near = (L, x, y, rad) => { const r2 = rad * rad; for (const p of L){ if (Math.abs(p.y - y) > rad) continue; if ((p.x - x) ** 2 + (p.y - y) ** 2 < r2) return true; } return false; };
+  const dist = (L, x, y, lim = 400) => { let m = lim * lim; for (const p of L){ if (Math.abs(p.y - y) > lim) continue; const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < m) m = d; } return Math.sqrt(m); };
+  // bridges: runs of road samples that pass over the river
+  const bridges = []; let run = [];
+  for (const p of road){ if (near(river, p.x, p.y, 46)) run.push(p); else if (run.length){ bridges.push(run); run = []; } }
+  if (run.length) bridges.push(run);
+  const bridgeSegs = bridges.map(seg => { const i0 = road.indexOf(seg[0]), i1 = road.indexOf(seg[seg.length - 1]); return road.slice(Math.max(0, i0 - 3), i1 + 4); });
+  // props
+  const items = [], taken = [];
+  const isTaken = (x, y, rad) => taken.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2);
+  const add = (name, x, y, s, rad) => { items.push({name, x, y, s}); if (rad) taken.push({x, y, r:rad}); };
+  const free = (x, y, roadPad, riverPad) => dist(road, x, y) > roadPad && dist(river, x, y) > riverPad;
+  for (let g = 2; g <= NLEV; g += 3){
+    const ch = Math.floor((g - 1) / LEVELS), lvl = (g - 1) % LEVELS + 1, n = nodePos(ch, lvl), S = SET[ch];
+    const sides = n.x < W / 2 ? [1, -1] : [-1, 1];
+    let placed = false;
+    for (const side of sides){
+      for (const off of [150, 120, 185]){ const x = n.x + side * off * (.7 + fit * .3), y = n.y + 6;
+        if (x < 40 || x > W - 40 || !free(x, y, 82, 76) || isTaken(x, y, 50)) continue;
+        const hero = S.hero[Math.floor((g - 2) / 3) % S.hero.length], m = SPR[hero]; if (!m) continue;
+        const s = Math.min(.66, (124 * (.75 + fit * .25)) / m.h); add(hero, x, y, s, m.w * s * .55);
+        for (let k = 0; k < 3; k++){ const px = x - side * (40 + r() * 26) * fit, py = y + 16 + (r() - .5) * 40; if (free(px, py, 44, 44) && !isTaken(px, py, 10)) add(pick(r, S.props), px, py, .42 + r() * .12, 14); }
+        placed = true; break;
+      }
+      if (placed) break;
+    }
+  }
+  for (let ch = 0; ch < CHAPTERS.length; ch++){ const S = SET[ch]; if (!S.lamp) continue;
+    for (let l = 1; l <= LEVELS; l++){ const n = nodePos(ch, l), side = n.x < W / 2 ? -1 : 1, x = n.x + side * 60, y = n.y + 8;
+      if (x > 16 && x < W - 16 && free(x, y, 40, 44) && !isTaken(x, y, 14)) add(S.lamp, x, y, .5, 14); } }
+  for (let y = totalH - 30; y > 30; y -= 50 + r() * 22){
+    for (const edge of [0, 1]){
+      const x = edge ? W - 4 - r() * 44 * fit : 4 + r() * 44 * fit, S = SET[chapterPick(y, r)];
+      if (!free(x, y, 70, 52) || isTaken(x, y, 26)) continue;
+      add(pick(r, r() < .8 ? S.trees : S.bushes), x, y, .55 + r() * .22, 22);
+    }
+  }
+  for (let tries = 0, groves = 0; tries < 900 && groves < totalH / 230; tries++){
+    const cx = 50 + r() * (W - 100), cy = 60 + r() * (totalH - 120);
+    if (!free(cx, cy, 120, 90) || isTaken(cx, cy, 60)) continue;
+    groves++;
+    const S = SET[chapterPick(cy, r)];
+    for (let k = 0; k < 3; k++){ const x = cx + (r() - .5) * 100, y = cy + (r() - .5) * 46; if (free(x, y, 64, 52) && !isTaken(x, y, 20)) add(pick(r, r() < .72 ? S.trees : S.bushes), x, y, .5 + r() * .22, 20); }
+  }
+  for (let i = 0; i < totalH / 55; i++){
+    const x = r() * W, y = 40 + r() * (totalH - 80), S = SET[chapterPick(y, r)];
+    if (!free(x, y, 46, 42) || isTaken(x, y, 10)) continue;
+    add(pick(r, S.small), x, y, .3 + r() * .12, 10);
+  }
+  items.sort((a, b) => a.y - b.y);
+  SCENE = {road, river, bridgeSegs, items, nodes};
+}
+function vgrad(ctx, top, h, key){ const g = ctx.createLinearGradient(0, top, 0, top + h); for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, palAt(top + h * i / 12, key)); return g; }
+function drawBridge(ctx, seg){
+  if (seg.length < 2) return;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+  ctx.save(); ctx.translate(0, 8); ctx.strokeStyle = 'rgba(10,8,30,.3)'; ctx.lineWidth = 64; tracePath(ctx, seg); ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = '#6E3F22'; ctx.lineWidth = 64; tracePath(ctx, seg); ctx.stroke();
+  ctx.strokeStyle = '#BC8350'; ctx.lineWidth = 56; tracePath(ctx, seg); ctx.stroke();
+  let acc = 0; ctx.strokeStyle = '#8A5631'; ctx.lineWidth = 2;
+  for (let i = 1; i < seg.length; i++){
+    const p = seg[i - 1], q = seg[i]; acc += Math.hypot(q.x - p.x, q.y - p.y); if (acc < 8) continue; acc = 0;
+    const a = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, cx = Math.cos(a) * 27, cy = Math.sin(a) * 27;
+    ctx.beginPath(); ctx.moveTo(q.x - cx, q.y - cy); ctx.lineTo(q.x + cx, q.y + cy); ctx.stroke();
+  }
+  for (const side of [-1, 1]){
+    const rail = offsetLine(seg, 30 * side);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#6E3F22'; ctx.lineWidth = 7; tracePath(ctx, rail); ctx.stroke();
+    ctx.strokeStyle = '#D69A60'; ctx.lineWidth = 3; ctx.save(); ctx.translate(0, -1.5); tracePath(ctx, rail); ctx.stroke(); ctx.restore();
+    for (const p of [rail[0], rail[rail.length - 1]]){ ctx.fillStyle = '#6E3F22'; rrect(ctx, p.x - 5, p.y - 13, 10, 17, 3); ctx.fill(); ctx.fillStyle = '#C98E58'; rrect(ctx, p.x - 4, p.y - 13, 8, 5, 2); ctx.fill(); }
+  }
+}
+function paintChunk(ctx, W, top, h){
+  const S = SCENE, r = mulberry32(Math.round(top) + 77), inView = p => p.y > top - 200 && p.y < top + h + 200;
+  ctx.save(); ctx.translate(0, -top); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.fillStyle = vgrad(ctx, top, h, 'grass'); ctx.fillRect(0, top, W, h);
+  for (let i = 0; i < h / 20; i++){ const y = top + r() * h; ctx.fillStyle = palAt(y, r() < .5 ? 'grassD' : 'grassL'); ctx.globalAlpha = .35; ctx.beginPath(); ctx.ellipse(r() * W, y, 50 + r() * 130, 18 + r() * 38, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1; ctx.lineWidth = 2;
+  for (let i = 0; i < h / 5; i++){ const x = r() * W, y = top + r() * h; ctx.strokeStyle = palAt(y, 'tuft'); ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x - 1.5, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + .5, y - 7); ctx.moveTo(x + 3, y); ctx.lineTo(x + 4, y - 4); ctx.stroke(); }
+  for (let i = 0; i < h / 8; i++){ const y = top + r() * h; ctx.fillStyle = pick(r, MAPPAL[chapterPick(y, r)].dots); circ(ctx, r() * W, y, 1.4 + r() * 1.6); ctx.fill(); }
+  const riv = S.river.filter(inView);
+  if (riv.length > 1){
+    ctx.save(); ctx.translate(0, 7); ctx.strokeStyle = vgrad(ctx, top, h, 'bankD'); ctx.lineWidth = 86; tracePath(ctx, riv); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = vgrad(ctx, top, h, 'bank'); ctx.lineWidth = 86; tracePath(ctx, riv); ctx.stroke();
+    ctx.strokeStyle = vgrad(ctx, top, h, 'waterD'); ctx.lineWidth = 66; tracePath(ctx, riv); ctx.stroke();
+    ctx.strokeStyle = vgrad(ctx, top, h, 'water'); ctx.lineWidth = 50; tracePath(ctx, riv); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 18; tracePath(ctx, offsetLine(riv, -8)); ctx.stroke();
+    for (const side of [-1, 1]){ ctx.strokeStyle = vgrad(ctx, top, h, 'foam'); ctx.globalAlpha = .75; ctx.lineWidth = 3; tracePath(ctx, offsetLine(riv, 31 * side)); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < riv.length; i += 6){ const p = riv[i]; if (r() < .5) continue; const o = (r() - .5) * 30, w = 6 + r() * 8; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x + o - w, p.y); ctx.quadraticCurveTo(p.x + o, p.y - 3, p.x + o + w, p.y); ctx.stroke(); }
+    for (let i = 3; i < riv.length; i += 17){ const p = riv[i]; if (r() < .45 || S.road.some(q => Math.abs(q.y - p.y) < 50 && Math.abs(q.x - p.x) < 60)) continue; const x = p.x + (r() - .5) * 26, y = p.y;
+      ctx.fillStyle = palAt(y, 'lily'); ctx.beginPath(); ctx.ellipse(x, y, 9, 5.5, 0, .5, Math.PI * 2 - .1); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(x - 2, y - 1.5, 4, 2, 0, 0, Math.PI * 2); ctx.fill(); }
+  }
+  const road = S.road.filter(inView);
+  if (road.length > 1){
+    ctx.save(); ctx.translate(0, 6); ctx.strokeStyle = 'rgba(20,14,40,.16)'; ctx.lineWidth = 64; tracePath(ctx, road); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = vgrad(ctx, top, h, 'roadE'); ctx.lineWidth = 60; tracePath(ctx, road); ctx.stroke();
+    ctx.strokeStyle = vgrad(ctx, top, h, 'road'); ctx.lineWidth = 50; tracePath(ctx, road); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 18; tracePath(ctx, road); ctx.stroke();
+    for (let i = 0; i < road.length - 1; i++){
+      if (r() < .4) continue;
+      const p = road[i], q = road[i + 1], ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, off = (r() - .5) * 40, st = MAPPAL[chapterPick(p.y, r)].stone;
+      ctx.fillStyle = pick(r, st); ctx.beginPath(); ctx.ellipse(p.x + Math.cos(ang) * off, p.y + Math.sin(ang) * off, 2.5 + r() * 3.5, 1.8 + r() * 2, r() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  for (const seg of S.bridgeSegs) if (seg.some(inView)) drawBridge(ctx, seg);
+  if (top < 140){ ctx.fillStyle = 'rgba(255,255,255,.95)'; for (let x = -20; x < W + 40; x += 34){ circ(ctx, x, 8 + r() * 14, 24 + r() * 22); ctx.fill(); } ctx.fillStyle = 'rgba(255,255,255,.6)'; for (let x = -10; x < W + 40; x += 40){ circ(ctx, x, 44 + r() * 14, 20 + r() * 18); ctx.fill(); } }
+  if (spritesLoaded) for (const it of S.items){
+    if (it.y < top - 240 || it.y > top + h + 260) continue;
+    const m = SPR[it.name], im = IMG[it.name]; if (!m || !im || !im.naturalWidth) continue;
+    ctx.drawImage(im, it.x - m.ax * it.s, it.y - m.ay * it.s, m.w * it.s, m.h * it.s);
+  }
+  ctx.restore();
+}
+tintWindow(354, 1.35, .98, '--win-hard');
+tintWindow(346, 1.4, .72, '--win-vhard');
+export function renderChest(){
+  const b = $('#chestBtn'), f = chestFill();
+  b.innerHTML = `${I.star}<span class="cbar"><i style="width:${f / CHEST_SIZE * 100}%"></i></span><span>${f}/${CHEST_SIZE}</span>${I.chest.replace('<svg', '<svg class="ch"')}`;
+  b.classList.toggle('ready', chestReady());
+  b.setAttribute('aria-label', chestReady() ? 'Сундук готов, открыть' : `Звёзды до сундука: ${f} из ${CHEST_SIZE}`);
+}
+export function buildMap(){
+  const map = $('#map'), sc = $('#mapScroll');
+  mapW = sc.clientWidth || window.innerWidth;
+  map.style.height = totalH + 'px'; map.innerHTML = ''; nodeEls = {};
+  buildScene();
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  for (let top = 0; top < totalH; top += MAPC.chunk){
+    const h = Math.min(MAPC.chunk, totalH - top), c = document.createElement('canvas'); c.className = 'region';
+    c.width = Math.round(mapW * dpr); c.height = Math.round(h * dpr); c.style.top = top + 'px'; c.style.height = h + 'px';
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
+    map.appendChild(c);
+  }
+  const cur = frontier();
+  for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){
+    const {x, y} = nodePos(ch, l), done = isDone(ch, l), open = levelOpen(ch, l), tier = levelCfg(ch, l).tier, b = document.createElement('button');
+    const isCur = cur.ch === ch && cur.lvl === l && !done;
+    b.className = 'node' + (done ? ' done' : '') + (!open ? ' locked' : isCur ? ' cur' : '') + (done ? '' : tier === 1 ? ' hard' : tier === 2 ? ' vhard' : '');
+    b.style.left = x + 'px'; b.style.top = y + 'px';
+    b.setAttribute('aria-label', `Уровень ${gnum(ch, l)}, глава ${CHAPTERS[ch].name}${tier ? ', ' + TIER_NAMES[tier].toLowerCase() : ''}${done ? ', пройден' : open ? '' : ', закрыт'}`);
+    if (done){
+      const cf = levelCfg(ch, l), tw = 140, th = Math.round(tw * cf.rows / cf.cols), tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th; paintArt(tmp.getContext('2d'), tw, th, levelArt(ch, l));
+      const c = document.createElement('canvas'); c.width = 140; c.height = 108; const sh = Math.min(th, tw * 108 / 140); c.getContext('2d').drawImage(tmp, 0, (th - sh) / 2, tw, sh, 0, 0, 140, 108); b.appendChild(c);
+      b.insertAdjacentHTML('beforeend', `<span class="nst">${[0, 1, 2].map(k => k < starsOf(ch, l) ? I.star : I.starOff).join('')}</span>`);
+    } else b.innerHTML = open ? `<span class="num">${gnum(ch, l)}</span>` : I.lock;
+    if (tier && !done) b.insertAdjacentHTML('beforeend', `<span class="badge-tier">${I.flame}</span>`);
+    b.addEventListener('click', () => { sClick(); openLevel(ch, l); });
+    map.appendChild(b); nodeEls[key(ch, l)] = b;
+  }
+  pinEl = document.createElement('div'); pinEl.className = 'pin'; pinEl.innerHTML = I.pin;
+  const mp = nodePos(cur.ch, cur.lvl); pinEl.style.left = mp.x + 'px'; pinEl.style.top = mp.y + 'px';
+  map.appendChild(pinEl);
+  renderChest(); renderDailyBtn(); renderSide();
+  const cta = $('#cta'); cta.textContent = `Уровень ${gnum(cur.ch, cur.lvl)}`; cta.onclick = () => { sClick(); openLevel(cur.ch, cur.lvl); };
+  renderCoins();
+}
+export function scrollToNode(ch, lvl, smooth){
+  const sc = $('#mapScroll'), {y} = nodePos(ch, lvl);
+  sc.scrollTo({top:Math.max(0, y - sc.clientHeight * .55), behavior:smooth && !reduceMotion ? 'smooth' : 'auto'});
+}
+export function showScreen(name){ $('#mapScreen').classList.toggle('active', name === 'map'); $('#gameScreen').classList.toggle('active', name === 'game'); }
+export function showMap(){ endSession(); hideNudge(); showScreen('map'); tutPlace(); buildMap(); const cur = frontier(); scrollToNode(cur.ch, cur.lvl, false); musicChapter(cur.ch); }
+export function nextOf(ch, lvl){ if (lvl < LEVELS) return {ch, lvl:lvl + 1}; if (ch < CHAPTERS.length - 1) return {ch:ch + 1, lvl:1}; return null; }
+export function goNext(nx){
+  const from = {ch:G.ch, lvl:G.lvl};
+  endSession(); closePopup(true); showScreen('map'); buildMap();
+  const fp = nodePos(from.ch, from.lvl); pinEl.style.transition = 'none'; pinEl.style.left = fp.x + 'px'; pinEl.style.top = fp.y + 'px';
+  scrollToNode(from.ch, from.lvl, false);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    pinEl.style.transition = ''; const tp = nodePos(nx.ch, nx.lvl); pinEl.style.left = tp.x + 'px'; pinEl.style.top = tp.y + 'px';
+    scrollToNode(nx.ch, nx.lvl, true);
+    const n = nodeEls[key(nx.ch, nx.lvl)]; if (n) n.classList.add('pop');
+    later(reduceMotion ? 0 : 1100, () => {
+      if (!$('#mapScreen').classList.contains('active') || !$('#modal').hidden) return;
+      if (chestReady()) openChest(); else if (levelOpen(nx.ch, nx.lvl)) openLevel(nx.ch, nx.lvl);
+    });
+  }));
+}
+let mapToastT = 0;
+export function mapToast(msg){ const t = $('#mapToast'); t.textContent = msg; t.classList.add('show'); clearTimeout(mapToastT); mapToastT = setTimeout(() => t.classList.remove('show'), 1800); }
+let mapResizeT = 0, lastMapW = 0;
+new ResizeObserver(() => {
+  const w = $('#mapScroll').clientWidth; if (!w || Math.abs(w - lastMapW) < 2) return; lastMapW = w;
+  clearTimeout(mapResizeT); mapResizeT = setTimeout(() => { const sc = $('#mapScroll'), ratio = sc.scrollTop / Math.max(1, totalH); buildMap(); sc.scrollTop = ratio * totalH; }, 150);
+}).observe($('#mapScroll'));

@@ -1,0 +1,12 @@
+{
+  "name": "pod-kletkami",
+  "private": true,
+  "description": "«Под клетками» — казуальный сапёр с картинами под клетками",
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 8766 --bind 127.0.0.1",
+    "test": "node --test tools/tests/engine.test.js",
+    "test:browser": "python3 tools/tests/regress.py",
+    "lint": "npx eslint@9 ."
+  }
+}

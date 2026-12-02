@@ -1,10 +1,9 @@
-/* Engine and level tests. Run: node --test tools/tests/
+/* Engine and level tests. Run: npm test  (or node --test tools/tests/engine.test.js)
    No dependencies: Node 18+ built-in test runner. */
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const E = require('../../src/engine.js');
-const L = require('../../src/levels.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../../src/engine.js';
+import * as L from '../../src/levels.js';
 
 const allLevels = () => { const out = []; for (let ch = 0; ch < L.CHAPTER_COUNT; ch++) for (let l = 1; l <= L.LEVELS; l++) out.push({ch, l, g:L.gnum(ch, l), cfg:L.levelCfg(ch, l)}); return out; };
 const center = c => Math.floor(c.rows / 2) * c.cols + Math.floor(c.cols / 2);

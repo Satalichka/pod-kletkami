@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Под клетками</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gCoin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF0A0"/><stop offset=".55" stop-color="#FFC93C"/><stop offset="1" stop-color="#F29D12"/></linearGradient>
+    <linearGradient id="gHeart" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A98"/><stop offset="1" stop-color="#E8334F"/></linearGradient>
+    <linearGradient id="gHeartOff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8C8499"/><stop offset="1" stop-color="#5E566E"/></linearGradient>
+    <linearGradient id="gStar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE985"/><stop offset=".55" stop-color="#FFC22E"/><stop offset="1" stop-color="#F59B0C"/></linearGradient>
+    <linearGradient id="gBulb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF3A8"/><stop offset="1" stop-color="#FFC93C"/></linearGradient>
+    <linearGradient id="gPin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7491FF"/><stop offset="1" stop-color="#4C68DE"/></linearGradient>
+    <linearGradient id="gWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9824B"/><stop offset="1" stop-color="#8E5431"/></linearGradient>
+    <linearGradient id="gFlame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FF6A3D"/></linearGradient>
+    <radialGradient id="gInk" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#4B5CC0"/><stop offset=".55" stop-color="#25307A"/><stop offset="1" stop-color="#141A4A"/></radialGradient>
+    <radialGradient id="gInkGhost" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#8E90B8"/><stop offset="1" stop-color="#5A5C86"/></radialGradient>
+  </defs>
+</svg>
+
+<div id="app">
+  <section class="screen active" id="mapScreen" aria-label="Карта уровней">
+    <div class="map-scroll" id="mapScroll"><div class="map" id="map"></div></div>
+    <header class="map-top">
+      <button class="btn round sm" id="mapSettings" aria-label="Настройки"></button>
+      <span class="grow"></span>
+      <button class="dwell chest" id="chestBtn" aria-label="Сундук"></button>
+      <span class="dwell coins" id="mapCoins" aria-label="Монеты"></span>
+    </header>
+    <div class="map-side">
+      <div class="sb"><button class="btn round sm daily" id="dailyBtn" aria-label="Картина дня"></button><span class="sb-lb">Картина дня</span></div>
+      <div class="sb"><button class="btn round sm" id="galleryBtn" aria-label="Галерея"></button><span class="sb-lb">Галерея</span></div>
+    </div>
+    <div class="map-bottom plate"><button class="btn primary" id="cta"></button></div>
+    <div class="map-toast plate" id="mapToast"></div>
+  </section>
+
+  <section class="screen" id="gameScreen" aria-label="Игра">
+    <canvas id="bgArt" aria-hidden="true"></canvas>
+    <header class="g-head plate">
+      <div class="g-row1">
+        <button class="btn round sm" id="pauseBtn" aria-label="Пауза"></button>
+        <div class="title"><small id="gSub"></small><b id="gLevel"></b></div>
+        <span class="dwell coins" id="gCoins" aria-label="Монеты"></span>
+      </div>
+      <div class="g-row2">
+        <span class="dwell lives" id="lives"></span>
+        <span class="dwell" id="timeHud"></span>
+        <span class="dwell" id="blotHud"></span>
+      </div>
+    </header>
+    <div class="msg-slot"><div class="msg" id="msg" role="status" aria-live="polite"></div></div>
+    <div class="stage" id="stage">
+      <div class="frame">
+        <div class="deco" id="deco" aria-hidden="true"></div>
+        <div class="board" id="board">
+          <canvas id="pic" aria-hidden="true"></canvas>
+          <canvas id="mask" aria-hidden="true"></canvas>
+          <div class="grid" id="grid" aria-label="Игровое поле"></div>
+          <canvas id="fx" aria-hidden="true"></canvas>
+        </div>
+      </div>
+    </div>
+    <footer class="g-foot plate">
+      <div class="tool" id="tool" role="group" aria-label="Что делает нажатие">
+        <button data-mode="dig" aria-pressed="true"><span class="ti" data-i="open"></span><span>Открыть</span></button>
+        <button data-mode="flag" aria-pressed="false"><span class="ti" data-i="flag"></span><span>Отметить</span></button>
+      </div>
+      <div class="hint-wrap">
+        <div class="coach" id="coach" hidden></div>
+        <button class="btn round lg" id="hintBtn" aria-label="Подсказка"><span class="badge" id="hintN">0</span></button>
+      </div>
+    </footer>
+  </section>
+
+  <div class="modal" id="modal" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="flyLayer"></div>
+</div>
+
+<script type="module" src="src/app/main.js"></script>
+</body>
+</html>

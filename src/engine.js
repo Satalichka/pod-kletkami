@@ -1,30 +1,24 @@
 /* «Под клетками» — engine. Pure minesweeper logic, no DOM, no globals.
-   The same file runs in three places:
-   - the page (window.PKEngine): hints, self-check, fallback generation;
-   - the generation worker (importScripts, self.PKEngine): boards are built off the main thread;
-   - Node (require): tools/tests/engine.test.js.
+   The same ES module runs in three places:
+   - the page (src/app/*): hints, self-check, fallback generation;
+   - the generation worker (src/gen-worker.js, a module worker): boards are built off the main thread;
+   - Node: tools/tests/engine.test.js.
 
    Cell index i = row * cols + col. A board is described by:
    grid  {rows, cols, N, NB}  — NB[i] is the list of the 8 (or fewer at the edges) neighbours of i;
    mine  Uint8Array(N)        — 1 where a blot is;
    adj   Int8Array(N)         — the number shown on a cell: blots among its 8 neighbours.
    The rule never changes: a number is always the count of blots in its 8 neighbours. */
-(function (root, factory){
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.PKEngine = api;
-})(typeof self !== 'undefined' ? self : this, function (){
-'use strict';
 
 // Small fast seeded RNG: the same seed always gives the same sequence.
-function mulberry32(a){
+export function mulberry32(a){
   return function (){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 // FNV-1a hash of a string to a 32-bit seed.
-function hashStr(s){ let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
-const randomSeed = () => (Math.random() * 4294967296) >>> 0;
+export function hashStr(s){ let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+export const randomSeed = () => (Math.random() * 4294967296) >>> 0;
 
-function makeGrid(rows, cols){
+export function makeGrid(rows, cols){
   const N = rows * cols, NB = new Array(N);
   for (let i = 0; i < N; i++){
     const r = Math.floor(i / cols), c = i % cols, a = [];
@@ -37,14 +31,14 @@ function makeGrid(rows, cols){
   return {rows, cols, N, NB};
 }
 // Cells within `rad` steps of i (a square around it, i included).
-function around(grid, i, rad){
+export function around(grid, i, rad){
   const {rows, cols} = grid, r0 = Math.floor(i / cols), c0 = i % cols, out = [];
   for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++){
     const rr = r0 + dr, cc = c0 + dc; if (rr >= 0 && rr < rows && cc >= 0 && cc < cols) out.push(rr * cols + cc);
   }
   return out;
 }
-function computeAdj(grid, mine, adj = new Int8Array(grid.N)){
+export function computeAdj(grid, mine, adj = new Int8Array(grid.N)){
   for (let i = 0; i < grid.N; i++){ let n = 0; for (const y of grid.NB[i]) n += mine[y]; adj[i] = n; }
   return adj;
 }
@@ -52,7 +46,7 @@ function computeAdj(grid, mine, adj = new Int8Array(grid.N)){
 /* Plays the board the way a careful player would, starting from `first`.
    Returns -1 if some step needs a guess, otherwise `adv`: how many times single numbers were not enough
    and two numbers (or the count of remaining blots) had to be compared. adv is the board's logical depth. */
-function solve(grid, mine, adj, first){
+export function solve(grid, mine, adj, first){
   const {N, rows, cols, NB} = grid; let M = 0; for (let i = 0; i < N; i++) M += mine[i];
   const k = new Int8Array(N);   // 0 unknown, 1 opened, 2 known blot
   let safeLeft = N - M, known = 0, adv = 0;
@@ -103,7 +97,7 @@ function solve(grid, mine, adj, first){
    - if no solvable board is found at all, the depth requirement is dropped and blots are thinned until one is.
      A board that needs a guess is never returned.
    Returns {mine, adj, adv, mines, seed, tries, short, relaxed}. */
-function generate(opts){
+export function generate(opts){
   const {rows, cols, first, wide = false, minAdv = 0, maxAdv = 99, seed = randomSeed(), maxTries = Infinity, budgetMs = 1500} = opts;
   const grid = makeGrid(rows, cols), rng = mulberry32(seed);
   const safe = new Set(wide ? around(grid, first, 2) : [first, ...grid.NB[first]]), pool = [];
@@ -143,7 +137,7 @@ function generate(opts){
    known: Int8Array(N) — 0 hidden, 1 opened, 2 a blot the player is sure of (a blot hit by mistake, a bonus flag).
    The player's own flags are not trusted: they may be wrong, so they count as hidden.
    Returns {cell, proof:[number cells], kind:'done'|'pair'} or null. */
-function deducibleSafe(grid, adj, known){
+export function deducibleSafe(grid, adj, known){
   const {N, rows, cols, NB} = grid, k = Int8Array.from(known);
   for (let pass = 0; pass < 40; pass++){
     let prog = false; const cons = [], byIdx = new Map();
@@ -173,7 +167,7 @@ function deducibleSafe(grid, adj, known){
 }
 
 /* Self-check of a board against the classic rule. Returns a list of problems, empty if fine. */
-function checkBoard(grid, mine, adj, first, given = []){
+export function checkBoard(grid, mine, adj, first, given = []){
   const bad = [];
   for (let i = 0; i < grid.N; i++){
     let n = 0; for (const y of grid.NB[i]) n += mine[y];
@@ -184,5 +178,3 @@ function checkBoard(grid, mine, adj, first, given = []){
   return bad;
 }
 
-return {mulberry32, hashStr, randomSeed, makeGrid, around, computeAdj, solve, generate, deducibleSafe, checkBoard};
-});
