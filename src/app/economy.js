@@ -2,7 +2,7 @@
 import {$, $$, reduceMotion, rnd} from './util.js';
 import {I} from './icons.js';
 import {later, onSessionEnd, session} from './session.js';
-import {save, saveEco} from './save.js';
+import {persist, save} from './save.js';
 import {sCoin} from './audio.js';
 
 function flyCoins(fromEl, n, onEach){
@@ -26,7 +26,7 @@ export function syncCoins(){ shownCoins = save.coins; renderCoins(); }
 onSessionEnd(syncCoins);
 // Coins are saved the moment they are earned; the counter catches up when the flying coins land.
 export function addCoins(n, fromEl, delay = 0){
-  save.coins += n; saveEco();
+  save.coins += n; persist();
   if (!fromEl){ syncCoins(); return; }
   later(delay, () => showGain(n, fromEl));
 }

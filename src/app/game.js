@@ -1,7 +1,7 @@
 /* «Под клетками» — the board: start, input, flood fill, hints, tutorial, win/lose, HUD, timer, board effects. */
 import * as E from '../engine.js';
 import * as L from '../levels.js';
-import {$, $$, circ, fmtTime, pick, reduceMotion, rnd, rrect, shade, store} from './util.js';
+import {$, $$, circ, fmtTime, pick, reduceMotion, rnd, rrect, shade} from './util.js';
 import {addCoins, renderCoins, syncCoins} from './economy.js';
 import {BLOTS, GHOSTS, I, INK} from './icons.js';
 import {BOOST_FROM, CUPS, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
@@ -9,7 +9,7 @@ import {confetti} from './fx.js';
 import {cupTier, monthDone, openCalendar, openChest, openGallery, openLose, openPause, openSettings, openShop, openWin} from './screens.js';
 import {dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {endSession, later, onSessionEnd, session} from './session.js';
-import {freeBoosts, isDone, key, save, saveEco, saveProgress, starsEarned, starsOf} from './save.js';
+import {freeBoosts, isDone, key, persist, save, starsEarned, starsOf} from './save.js';
 import {genWorkerGet, generateAsync} from './gen.js';
 import {musicChapter, musicDuck, sBoom, sBrush, sCascade, sClick, sFlag, sHint, sNudge, sPop, sWin} from './audio.js';
 import {PLUS, closePopup} from './ui.js';
@@ -240,7 +240,7 @@ export function useHint(){
     const list = front.length ? front : any; if (!list.length) return;
     i = list[Math.floor(Math.random() * list.length)];
   }
-  if (G.free > 0) G.free--; else { save.hints--; saveEco(); }
+  if (G.free > 0) G.free--; else { save.hints--; persist(); }
   G.hintsUsed++; act(); hinting = true; sHint(); updateHUD();
   const s = session, [tx, ty] = cellXY(i), W = fxW, H = fxH, spot = document.createElement('div'); spot.className = 'spot'; board.appendChild(spot);
   const dur = reduceMotion ? 0 : 700, t0 = performance.now(), R0 = Math.max(W, H), R1 = CS * .75;
@@ -257,8 +257,8 @@ export function useHint(){
 }
 /* Tutorial on the very first level: a hand shows where to tap, one move at a time.
    open a cell → switch to «Отметить» → flag a sure blot → back to «Открыть» → open a safe cell. */
-let tutDone = store.get('pk8-tut', false) === true || starsEarned() > 0;
-export function resetTutorial(){ tutDone = false; store.set('pk8-tut', false); }
+let tutDone = save.tut || starsEarned() > 0;
+export function resetTutorial(){ tutDone = save.tut = false; persist(); }
 const HAND = `<svg viewBox="0 0 48 52"><g fill="${INK}" stroke="${INK}" stroke-width="5" stroke-linejoin="round" transform="translate(0 2)"><rect x="17" y="3" width="9" height="26" rx="4.5"/><rect x="24" y="16" width="8" height="12" rx="4"/><rect x="30" y="18" width="7.5" height="11" rx="3.7"/><rect x="35.5" y="21" width="6.5" height="10" rx="3.2"/><rect x="13" y="21" width="29" height="22" rx="9"/><rect x="7" y="23" width="9" height="15" rx="4.5" transform="rotate(-32 11 30)"/></g><g fill="#fff"><rect x="17" y="3" width="9" height="26" rx="4.5"/><rect x="24" y="16" width="8" height="12" rx="4"/><rect x="30" y="18" width="7.5" height="11" rx="3.7"/><rect x="35.5" y="21" width="6.5" height="10" rx="3.2"/><rect x="13" y="21" width="29" height="22" rx="9"/><rect x="7" y="23" width="9" height="15" rx="4.5" transform="rotate(-32 11 30)"/></g><rect x="19" y="5" width="3" height="9" rx="1.5" fill="#E7E2F2"/></svg>`;
 function tutState(){
   const T = G.tut;
@@ -324,7 +324,7 @@ function tutAllow(kind, i){
 }
 function tutEnd(){
   if (!G || !G.tut) return;
-  G.tut = null; tutDone = true; store.set('pk8-tut', true);
+  G.tut = null; tutDone = save.tut = true; persist();
   board.querySelectorAll('.proof.tutp').forEach(e => e.remove());
   const h = $('#hand'), r = $('#tapRing'); if (h) h.hidden = true; if (r) r.hidden = true;
   $('#msg').classList.remove('tut'); $('.msg-slot').classList.remove('tall');
@@ -403,12 +403,12 @@ export function win(){
     if (tier > got){ save.cups[month] = tier; cup = CUPS[tier - 1]; reward += cup.coins; }
   } else {
     const prev = starsOf(G.ch, G.lvl);
-    if (stars > prev){ save.progress[key(G.ch, G.lvl)] = stars; saveProgress(); }
+    if (stars > prev) save.progress[key(G.ch, G.lvl)] = stars;
     reward = prev ? 5 + 5 * Math.max(0, stars - prev) : G.cfg.reward + 5 * (stars - 1);
     if (G.fresh) save.streak++;
   }
-  save.coins += reward;   // saved now, shown when the reward coins fly in
-  saveEco();
+  save.coins += reward;   // stars, streak and coins saved now in one write, shown when the reward coins fly in
+  persist();
   say('Картина проявляется…', true);
   const dur = brushReveal();
   later(dur, () => { musicDuck(3); sWin(); fxWin(); });
@@ -416,9 +416,9 @@ export function win(){
 }
 // The streak burns when a new level is lost or abandoned; buying a life restores it.
 export const streakAtStake = () => G && G.kind === 'level' && G.fresh && G.started && save.streak > 0;
-export function burnStreak(){ if (streakAtStake() && !G.over){ save.streak = 0; saveEco(); } }
+export function burnStreak(){ if (streakAtStake() && !G.over){ save.streak = 0; persist(); } }
 function lose(){
-  if (streakAtStake()){ G.streakBefore = save.streak; save.streak = 0; saveEco(); }
+  if (streakAtStake()){ G.streakBefore = save.streak; save.streak = 0; persist(); }
   G.over = true; hideNudge();
   for (let i = 0; i < G.N; i++){
     if (G.mine[i] && G.st[i] === 0){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (Math.random() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
@@ -431,7 +431,7 @@ function lose(){
 export function continueGame(){
   save.coins -= PRICES.heart;
   if (G.streakBefore != null){ save.streak = G.streakBefore; G.streakBefore = null; }
-  saveEco(); syncCoins();
+  persist(); syncCoins();
   G.over = false; G.hearts = 1; lastTick = performance.now();
   for (let i = 0; i < G.N; i++) if (G.st[i] === 0 || G.st[i] === 2) renderCell(i);
   updateNumbers(); updateHUD(); closePopup(true); act(); sPop(); say('Ещё одна жизнь. Осторожнее!');

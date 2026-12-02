@@ -1,12 +1,12 @@
 /* «Под клетками» — popups: level, win, chapter, lose, calendar, gallery, shop, chest, settings, pause. */
-import {$, plural, reduceMotion, store} from './util.js';
+import {$, plural, reduceMotion} from './util.js';
 import {addCoins, showGain, syncCoins} from './economy.js';
 import {BLOTS, I} from './icons.js';
 import {BOOSTERS, BOOST_FROM, CHEST_REWARD, CHEST_SIZE, CUPS, LEVELS, MONTHS_NOM, PRICES, RULES, STREAK_STEPS, dateOf, dayTitle, gnum, levelCfg, todayKey} from './config.js';
 import {boostIcon, closePopup, coinIc, iconBtn, openPopup, previewCanvas, starsRow, streakHTML, tierSub} from './ui.js';
 import {buildMap, goNext, mapToast, nextOf, renderChest, renderSide, showMap} from './map.js';
 import {CHAPTERS, dailyArt, levelArt, levelName, paintArt} from './art.js';
-import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, resetSave, save, saveEco, starsOf} from './save.js';
+import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, persist, resetSave, save, starsOf} from './save.js';
 import {confetti, confettiAt} from './fx.js';
 import {G, act, burnStreak, continueGame, openedCount, resetTutorial, restartCurrent, startDaily, startLevel, streakAtStake, updateHUD} from './game.js';
 import {later} from './session.js';
@@ -28,7 +28,7 @@ export function openLevel(ch, lvl){
         <span class="bi">${boostIcon(b.id)}</span><span class="bn">${b.name}</span><span class="bp">${free.includes(b.id) ? I.flame : `${coinIc}${b.price}`}</span><span class="tick">${I.check}</span></button>`).join('')}</div></div>` : ''}`,
     primary:{label:'Играть', onClick:() => {
       const cost = BOOSTERS.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
-      if (cost){ save.coins -= cost; saveEco(); syncCoins(); }
+      if (cost){ save.coins -= cost; persist(); syncCoins(); }
       startLevel(ch, lvl, [...picked]);
     }}
   });
@@ -175,7 +175,7 @@ export function openGallery(tab){
   p.querySelectorAll('.gpic[data-d]').forEach(b => { paintThumb(b.querySelector('canvas'), dailyArt(b.dataset.d), tw, th); b.addEventListener('click', () => { sClick(); openPicture({dk:b.dataset.d}); }); });
   p.querySelectorAll('.gtab').forEach(b => b.addEventListener('click', () => { sClick(); openGallery(b.dataset.t === 'days' ? 'days' : +b.dataset.t); }));
   p.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
-    const r = ALBUM_REWARDS.find(x => x.id === b.dataset.claim); save.albums[`${tab}-${r.id}`] = 1; save.hints += r.hints; saveEco();
+    const r = ALBUM_REWARDS.find(x => x.id === b.dataset.claim); save.albums[`${tab}-${r.id}`] = 1; save.hints += r.hints; persist();
     b.disabled = true; addCoins(r.coins, b); sWin(); confettiAt(b, 80); renderSide();
     setTimeout(() => openGallery(tab), reduceMotion ? 0 : 1000);
   }));
@@ -210,7 +210,7 @@ function openConfirm(it){
       <p class="pname">${it.name}</p>
       ${can ? '' : `<p>Не хватает ${it.price - save.coins} ${plural(it.price - save.coins, 'монеты', 'монет', 'монет')}. Проходите уровни и открывайте сундуки.</p>`}`,
     primary:{label:`Купить за ${coinIc} ${it.price}`, disabled:!can, onClick:() => {
-      save.coins -= it.price; save.hints += it.n; saveEco(); syncCoins(); if (G) updateHUD();
+      save.coins -= it.price; save.hints += it.n; persist(); syncCoins(); if (G) updateHUD();
       tone(880, 0, .1, 'square', .03); tone(1320, .08, .25, 'sine', .05);
       openPopup({title:'Готово!', html:`<div class="hero">${I.bulb}</div><p class="pname">+${it.n} ${plural(it.n, 'подсказка', 'подсказки', 'подсказок')}</p>`, primary:{label:'Отлично', onClick:() => { closePopup(true); act(); }}});
     }}
@@ -262,7 +262,7 @@ export function openSettings(){
     const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); sClick();
     if (sw.dataset.sw === 'sound') setSound(on); else setMusic(on);
   }));
-  p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; store.set('pk3-unlock', save.unlockAll); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; buildMap(); });
+  p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; buildMap(); });
   p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
   p.querySelector('[data-dev="tut"]').addEventListener('click', () => { resetTutorial(); closePopup(true); openLevel(0, 1); });
   const r = p.querySelector('[data-dev="reset"]');

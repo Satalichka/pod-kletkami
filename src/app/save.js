@@ -6,26 +6,69 @@ import {store} from './util.js';
 /* =========================================================
    State
    ========================================================= */
-/* Everything the player keeps between visits. Read once at start, written back by saveEco() / saveProgress().
-   Storage keys come from different versions (pk3…pk8); unifying them under one versioned key is a later step. */
-const obj = v => v && typeof v === 'object' ? v : {};
-export const save = {
-  progress:obj(store.get('pk3-progress', {})),        // stars per level, key "ch-lvl"
-  coins:+store.get('pk3-coins', 60) || 0,
-  hints:+store.get('pk3-scan', 1) || 0,               // bought or won hints
-  chests:+store.get('pk5-chests', 0) || 0,            // chests opened
-  unlockAll:store.get('pk3-unlock', false) === true,  // dev: every level open
-  streak:+store.get('pk6-streak', 0) || 0,            // new levels won in a row
-  daily:obj(store.get('pk6-daily', {})),              // stars per daily picture, key "yyyy-mm-dd"
-  cups:obj(store.get('pk6-cups', {})),                // monthly cup tier, key "yyyy-mm"
-  albums:obj(store.get('pk7-albums', {}))             // album rewards claimed, key "ch-id"
+/* Everything the player keeps between visits, in one localStorage key with a format version.
+   Read once at start; every change is written back with persist(), the whole object in one write.
+   Format 1: {v, progress, coins, hints, chests, streak, daily, cups, albums, tut, sound, music, unlockAll}. */
+export const SAVE_KEY = 'pk-save', SAVE_V = 1;
+const fresh = () => ({
+  progress:{},      // stars per level, key "ch-lvl"
+  coins:60,
+  hints:1,          // bought or won hints
+  chests:0,         // chests opened
+  streak:0,         // new levels won in a row
+  daily:{},         // stars per daily picture, key "yyyy-mm-dd"
+  cups:{},          // monthly cup tier, key "yyyy-mm"
+  albums:{},        // album rewards claimed, key "ch-id"
+  tut:false,        // the first-level tutorial is done
+  sound:true, music:true,
+  unlockAll:false   // dev: every level open
+});
+/* Before format 1 every field had its own key, named after the version that added it (pk3…pk8).
+   They are read once to build pk-save and never written again; they stay in storage, so going back to an older
+   version of the game keeps the progress it had. pk3-assist, pk7-event, pk7-evforce are left behind. */
+export const LEGACY_KEYS = {progress:'pk3-progress', coins:'pk3-coins', hints:'pk3-scan', chests:'pk5-chests', streak:'pk6-streak',
+  daily:'pk6-daily', cups:'pk6-cups', albums:'pk7-albums', tut:'pk8-tut', sound:'pk3-sound', music:'pk8-music', unlockAll:'pk3-unlock'};
+
+// Whatever was stored, the game gets well-formed values: a count is a whole number ≥ 0, a table is a plain object
+// of such counts; anything else falls back to the default.
+const count = (v, d) => (typeof v === 'number' || typeof v === 'string' && v.trim() !== '') && Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : d;
+const table = v => {
+  const out = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)){ const n = count(x, -1); if (n > 0) out[k] = n; }
+  return out;
 };
-export const saveEco = () => { store.set('pk3-coins', save.coins); store.set('pk3-scan', save.hints); store.set('pk5-chests', save.chests); store.set('pk6-streak', save.streak); store.set('pk6-daily', save.daily); store.set('pk6-cups', save.cups); store.set('pk7-albums', save.albums); };
-export const saveProgress = () => store.set('pk3-progress', save.progress);
+function clean(src){
+  const d = fresh();
+  return {
+    progress:table(src.progress), coins:count(src.coins, d.coins), hints:count(src.hints, d.hints), chests:count(src.chests, d.chests),
+    streak:count(src.streak, d.streak), daily:table(src.daily), cups:table(src.cups), albums:table(src.albums),
+    tut:src.tut === true, sound:src.sound !== false, music:src.music !== false, unlockAll:src.unlockAll === true
+  };
+}
+/* pk-save of this format or older → use it, cleaned (older formats are upgraded here as they appear).
+   pk-save of a newer format (the player went back to an older version of the game) → play from it in memory, never overwrite it.
+   No pk-save, or it is unreadable → build it from the old keys and write it. */
+let readOnly = false;
+function load(){
+  const raw = store.get(SAVE_KEY, null);
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && Number.isFinite(raw.v)){
+    readOnly = raw.v > SAVE_V;
+    const data = clean(raw);   // written back if cleaning or an upgrade changed anything
+    return {data, write:JSON.stringify({v:SAVE_V, ...data}) !== JSON.stringify(raw)};
+  }
+  const old = {};
+  for (const [f, k] of Object.entries(LEGACY_KEYS)){ const v = store.get(k, undefined); if (v !== undefined) old[f] = v; }
+  return {data:clean(old), write:true};
+}
+const loaded = load();
+export const save = loaded.data;
+export function persist(){ if (!readOnly) store.set(SAVE_KEY, {v:SAVE_V, ...save}); }
+if (loaded.write) persist();
 // Dev: start over. Settings (sound, music) stay.
 export function resetSave(){
-  Object.assign(save, {progress:{}, coins:60, hints:1, chests:0, unlockAll:false, streak:0, daily:{}, cups:{}, albums:{}});
-  saveProgress(); store.set('pk3-unlock', false); saveEco(); store.set('pk8-tut', false);
+  const {sound, music} = save;
+  Object.assign(save, fresh(), {sound, music});
+  persist();
 }
 export const freeBoosts = () => BOOSTERS.filter((b, k) => save.streak >= STREAK_STEPS[k]).map(b => b.id);
 export const dailyOpen = () => save.unlockAll || isDone(0, 3);

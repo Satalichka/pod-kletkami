@@ -6,12 +6,14 @@
 Needs: pip install playwright && playwright install chromium (or CHROME pointing at a Chrome binary).
 Every test starts from a clean save. Exit code 1 if anything fails.
 """
-import asyncio, os, sys, pathlib, threading, functools, http.server
+import asyncio, json, os, sys, pathlib, threading, functools, http.server
 from playwright.async_api import async_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]   # served as is: index.html, src/, ui/, sprites/
 
 SLEEP = 'const sleep = ms => new Promise(r => setTimeout(r, ms));'
+# The saved game: one key, pk-save (src/app/save.js). Tests read coins and stars from it.
+SAVED = "const saved = () => JSON.parse(localStorage.getItem('pk-save') || 'null') || {};"
 # Fresh save with the tutorial done, so level 1 does not open its tutorial popup.
 FRESH = "localStorage.clear(); localStorage.setItem('pk8-tut', 'true');"
 
@@ -47,27 +49,27 @@ test('a loss in progress does not pop up over the next board')('''async () => { 
   __pk.startLevel(0, 6, []); await sleep(1500);
   return document.querySelector('#modal').hidden ? [] : ['popup open: ' + document.querySelector('#panel .ptitle b').textContent]; }''')
 
-test('the win reward is saved at once')('''async () => { ''' + SLEEP + '''
-  const c0 = +localStorage.getItem('pk3-coins') || 60;
+test('the win reward is saved at once')('''async () => { ''' + SLEEP + SAVED + '''
+  const c0 = saved().coins;
   __pk.startLevel(0, 2, []); await __pk.begin(30); __pk.win(); await sleep(100);
-  const c1 = +localStorage.getItem('pk3-coins'), want = c0 + 20 + 10;
+  const c1 = saved().coins, want = c0 + 20 + 10;
   return c1 === want ? [] : [`saved coins ${c1}, expected ${want} right after the win`]; }''')
 
 # Tests whose name is in PRE get extra save data before the page loads.
 PRE = {'chest coins are saved when it is opened':
        "localStorage.setItem('pk3-progress', JSON.stringify({'0-1':3, '0-2':3, '0-3':3, '0-4':3}));"}
 
-test('chest coins are saved when it is opened')('''async () => { ''' + SLEEP + '''
-  const c0 = +localStorage.getItem('pk3-coins') || 60;
+test('chest coins are saved when it is opened')('''async () => { ''' + SLEEP + SAVED + '''
+  const c0 = saved().coins;
   __pk.openChest(); document.querySelector('#panel .btn.primary').click(); await sleep(50);
-  const c1 = +localStorage.getItem('pk3-coins');
+  const c1 = saved().coins;
   return c1 === c0 + 50 ? [] : [`saved coins ${c1}, expected ${c0 + 50} right after «Открыть»`]; }''')
 
-test('a coin under a cell is saved the moment it is opened')('''async () => {
+test('a coin under a cell is saved the moment it is opened')('''async () => { ''' + SAVED + '''
   __pk.startLevel(0, 4, []); await __pk.begin(40);
-  const G = __pk.G, c0 = +localStorage.getItem('pk3-coins') || 60, cell = [...G.coinCells][0];
+  const G = __pk.G, c0 = saved().coins, cell = [...G.coinCells][0];
   G.st.fill(0); __pk.showOpened([[cell, 0]]);
-  const c1 = +localStorage.getItem('pk3-coins');
+  const c1 = saved().coins;
   return c1 === c0 + 2 ? [] : [`saved coins ${c1}, expected ${c0 + 2}`]; }''')
 
 test('a board is never started without a guess-free layout')('''async () => {
@@ -94,8 +96,65 @@ test('daily picture: the same board on every play')('''async () => { ''' + SLEEP
   const dk = '2026-12-02', sig = () => Array.from(__pk.G.mine).join('');
   __pk.startDaily(dk); await sleep(400); const a = sig(), sa = __pk.G.started;
   __pk.startDaily(dk); await sleep(400); const b = sig();
-  window.__dailySig = a;
+  sessionStorage.setItem('pk-test-daily', a);   // read by the runner after all tests: it survives the reloads
   return sa && a === b && a.includes('1') ? [] : ['daily board differs between plays or did not open']; }''')
+
+# Saves: one versioned key, built once from the keys of older versions.
+OLD_SAVE = ("localStorage.setItem('pk3-progress', JSON.stringify({'0-1':3, '0-2':1})); localStorage.setItem('pk3-coins', '77');"
+            "localStorage.setItem('pk3-scan', '4'); localStorage.setItem('pk5-chests', '0'); localStorage.setItem('pk6-streak', '2');"
+            "localStorage.setItem('pk6-daily', JSON.stringify({'2026-12-01':2})); localStorage.setItem('pk6-cups', JSON.stringify({'2026-11':1}));"
+            "localStorage.setItem('pk7-albums', JSON.stringify({'0-all':1})); localStorage.setItem('pk3-sound', 'false');"
+            "localStorage.setItem('pk8-music', 'false'); localStorage.setItem('pk3-unlock', 'true'); localStorage.setItem('pk3-assist', 'true');")
+PRE['old keys are moved into pk-save'] = OLD_SAVE
+test('old keys are moved into pk-save')('''async () => { ''' + SAVED + '''
+  const s = saved(), bad = [];
+  const want = {v:1, progress:{'0-1':3, '0-2':1}, coins:77, hints:4, chests:0, streak:2, daily:{'2026-12-01':2}, cups:{'2026-11':1},
+                albums:{'0-all':1}, tut:true, sound:false, music:false, unlockAll:true};
+  for (const [k, v] of Object.entries(want)) if (JSON.stringify(s[k]) !== JSON.stringify(v)) bad.push(`${k}: ${JSON.stringify(s[k])}, expected ${JSON.stringify(v)}`);
+  if ('assist' in s) bad.push('pk3-assist was carried over');
+  if (localStorage.getItem('pk3-coins') !== '77') bad.push('old keys were removed (they stay for a rollback)');
+  if (document.querySelector('.coins span').textContent !== '77') bad.push('coins on screen: ' + document.querySelector('.coins span').textContent);
+  return bad; }''')
+
+# Every key unreadable: the game starts with the defaults and no page errors (errors are collected for each page).
+PRE['broken saves give the defaults'] = ''.join(f"localStorage.setItem('{k}', '{{not json');" for k in
+  ['pk-save', 'pk3-progress', 'pk3-coins', 'pk3-scan', 'pk5-chests', 'pk6-streak', 'pk6-daily', 'pk6-cups', 'pk7-albums', 'pk3-sound', 'pk8-music', 'pk3-unlock'])
+test('broken saves give the defaults')('''async () => { ''' + SAVED + '''
+  const s = saved(), bad = [];
+  if (s.v !== 1 || s.coins !== 60 || s.hints !== 1 || JSON.stringify(s.progress) !== '{}' || s.sound !== true || s.music !== true || s.unlockAll !== false)
+    bad.push('save: ' + JSON.stringify(s));
+  return bad; }''')
+
+PRE['values of the wrong kind are cleaned'] = ("localStorage.setItem('pk-save', JSON.stringify({v:1, progress:[3], coins:-5, hints:'x', chests:2.7,"
+  " streak:null, daily:{'2026-12-01':'3', bad:{}}, cups:'no', albums:{'0-all':true}, tut:'yes', sound:0, music:false, unlockAll:1}));")
+test('values of the wrong kind are cleaned')('''async () => { ''' + SAVED + '''
+  const s = saved(), want = {v:1, progress:{}, coins:0, hints:1, chests:2, streak:0, daily:{'2026-12-01':3}, cups:{}, albums:{},
+                             tut:false, sound:true, music:false, unlockAll:false};
+  const bad = []; for (const [k, v] of Object.entries(want)) if (JSON.stringify(s[k]) !== JSON.stringify(v)) bad.push(`${k}: ${JSON.stringify(s[k])}, expected ${JSON.stringify(v)}`);
+  return bad; }''')
+
+# A save written by a newer version of the game: play from it, never overwrite it.
+FUTURE = json.dumps({'v': 99, 'coins': 500, 'progress': {'0-1': 3}, 'newField': [1, 2]}, separators=(',', ':'))
+PRE['a save from a newer version is not overwritten'] = f"localStorage.setItem('pk-save', {json.dumps(FUTURE)});"
+test('a save from a newer version is not overwritten')('''async () => { ''' + SLEEP + '''
+  const before = localStorage.getItem('pk-save'), bad = [];
+  if (document.querySelector('.coins span').textContent !== '500') bad.push('coins on screen: ' + document.querySelector('.coins span').textContent);
+  __pk.startLevel(0, 2, []); await __pk.begin(30); __pk.win(); await sleep(100);
+  if (localStorage.getItem('pk-save') !== before) bad.push('overwritten: ' + localStorage.getItem('pk-save'));
+  __pk.showMap(); return bad; }''')
+
+# Tests whose name is in AFTER run a second check after the page is reloaded.
+AFTER = {}
+test('a win survives a reload')('''async () => { ''' + SLEEP + SAVED + '''
+  window.__c0 = saved().coins; __pk.startLevel(0, 1, []); await __pk.begin(24); __pk.win(); await sleep(100);
+  sessionStorage.setItem('c0', String(window.__c0)); return []; }''')
+AFTER['a win survives a reload'] = '''() => { ''' + SAVED + '''
+  const s = saved(), c0 = +sessionStorage.getItem('c0'), bad = [];
+  if (s.progress['0-1'] !== 3) bad.push('stars after reload: ' + s.progress['0-1']);
+  if (s.coins !== c0 + 20 + 10) bad.push(`coins after reload ${s.coins}, expected ${c0 + 30}`);
+  if (!document.querySelector('[aria-label^="Уровень 2"]') || document.querySelector('[aria-label^="Уровень 2"]').getAttribute('aria-label').includes('закрыт'))
+    bad.push('level 2 is not open on the map');
+  return bad; }'''
 
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -120,10 +179,12 @@ async def main():
             for name, js in TESTS.items():
                 await page.evaluate(FRESH + PRE.get(name, '')); await page.reload(); await page.wait_for_timeout(300)
                 res = await page.evaluate(js)
+                if not res and name in AFTER:
+                    await page.reload(); await page.wait_for_timeout(300); res = await page.evaluate(AFTER[name])
                 ok = not res
                 failed += not ok
                 print(f"{'ok  ' if ok else 'FAIL'} [{vw}x{vh}] {name}" + ('' if ok else f": {res[:3]}"))
-            daily[vw] = await page.evaluate('window.__dailySig || ""')
+            daily[vw] = await page.evaluate("sessionStorage.getItem('pk-test-daily') || ''")
             if errors: failed += 1; print(f'FAIL [{vw}x{vh}] page errors: {errors[:5]}')
             await page.close()
         await browser.close()

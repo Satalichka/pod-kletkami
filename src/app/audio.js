@@ -1,11 +1,11 @@
 /* «Под клетками» — sound effects and the generated background music. */
-import {store} from './util.js';
+import {persist, save} from './save.js';
 
 /* =========================================================
    Sound
    ========================================================= */
-export let soundOn = store.get('pk3-sound', true) !== false;
-export function setSound(on){ soundOn = on; store.set('pk3-sound', on); }
+export let soundOn = save.sound;
+export function setSound(on){ soundOn = save.sound = on; persist(); }
 let AC = null, noiseBuf = null;
 function ac(){
   if (!soundOn) return null;
@@ -41,7 +41,7 @@ export const sClick = () => tone(520, 0, .06, 'triangle', .04);
 export const sPop = () => tone(330, 0, .18, 'sine', .05, 660);
 /* Background music: a soft generated loop. Pad chords, a low bass and a plucked pentatonic melody with an echo.
    Each chapter has its own key, tempo and tone. */
-export let musicOn = store.get('pk8-music', true) !== false;
+export let musicOn = save.music;
 const MUSIC = [
   {root:60, bpm:78, wave:'triangle', cut:2400, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]},   // Утро: C major, I vi IV V
   {root:57, bpm:70, wave:'triangle', cut:1700, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-7, -3, 0], [-3, 0, 4], [-5, -1, 2]]},   // Закат: A major, I IV vi V
@@ -107,7 +107,7 @@ function musicNote(step, t){
     voice(mtof(S.root + 24 + n), t, .3, 'triangle', .006, .01, mus.mel);
   }
 }
-export function setMusic(on){ musicOn = on; store.set('pk8-music', on); on ? musicStart() : musicStop(); }
+export function setMusic(on){ musicOn = save.music = on; persist(); on ? musicStart() : musicStop(); }
 // Browsers only allow sound after a tap: start the music on the first one.
 addEventListener('pointerdown', () => musicStart(), {passive:true});
 document.addEventListener('visibilitychange', () => { document.hidden ? musicStop() : musicStart(); });
