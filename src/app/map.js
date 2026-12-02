@@ -202,51 +202,90 @@ export function renderChest(){
   b.classList.toggle('ready', chestReady());
   b.setAttribute('aria-label', chestReady() ? 'Сундук готов, открыть' : `Звёзды до сундука: ${f} из ${CHEST_SIZE}`);
 }
-export function buildMap(){
-  const map = $('#map'), sc = $('#mapScroll');
-  mapW = sc.clientWidth || window.innerWidth;
-  map.style.height = totalH + 'px'; map.innerHTML = ''; nodeEls = {};
-  buildScene();
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+/* The map is made once: chunks of the scene, a button per level and the pin. The scene is painted again only when
+   the width changes, and all of it is made anew once more when the sprites arrive. Coming back to the map only
+   updates the nodes, the pin and the header. */
+const thumbs = {};   // level key → its 140×108 picture: it never changes, so it is painted once
+function thumb(ch, l){
+  const k = key(ch, l); if (thumbs[k]) return thumbs[k];
+  const cf = levelCfg(ch, l), tw = 140, th = Math.round(tw * cf.rows / cf.cols), tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th; paintArt(tmp.getContext('2d'), tw, th, levelArt(ch, l));
+  const c = document.createElement('canvas'); c.width = 140; c.height = 108; const sh = Math.min(th, tw * 108 / 140); c.getContext('2d').drawImage(tmp, 0, (th - sh) / 2, tw, sh, 0, 0, 140, 108);
+  return (thumbs[k] = c);
+}
+let regions = [];
+const nodeState = {};   // level key → what its button shows now: rebuilt only when this changes
+function createMap(){
+  const map = $('#map');
+  map.style.height = totalH + 'px'; map.innerHTML = ''; nodeEls = {}; regions = []; mapW = 0;
+  for (const k in nodeState) delete nodeState[k];
   for (let top = 0; top < totalH; top += MAPC.chunk){
-    const h = Math.min(MAPC.chunk, totalH - top), c = document.createElement('canvas'); c.className = 'region';
-    c.width = Math.round(mapW * dpr); c.height = Math.round(h * dpr); c.style.top = top + 'px'; c.style.height = h + 'px';
-    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
-    map.appendChild(c);
+    const h = Math.min(MAPC.chunk, totalH - top), c = document.createElement('canvas'); c.className = 'region'; c.style.top = top + 'px'; c.style.height = h + 'px';
+    map.appendChild(c); regions.push({c, top, h});   // painted by paintRegions
   }
-  const cur = frontier();
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){
-    const {x, y} = nodePos(ch, l), done = isDone(ch, l), open = levelOpen(ch, l), tier = levelCfg(ch, l).tier, b = document.createElement('button');
-    const isCur = cur.ch === ch && cur.lvl === l && !done;
-    b.className = 'node' + (done ? ' done' : '') + (!open ? ' locked' : isCur ? ' cur' : '') + (done ? '' : tier === 1 ? ' hard' : tier === 2 ? ' vhard' : '');
-    b.style.left = x + 'px'; b.style.top = y + 'px';
-    b.setAttribute('aria-label', `Уровень ${gnum(ch, l)}, глава ${CHAPTERS[ch].name}${tier ? ', ' + TIER_NAMES[tier].toLowerCase() : ''}${done ? ', пройден' : open ? '' : ', закрыт'}`);
-    if (done){
-      const cf = levelCfg(ch, l), tw = 140, th = Math.round(tw * cf.rows / cf.cols), tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th; paintArt(tmp.getContext('2d'), tw, th, levelArt(ch, l));
-      const c = document.createElement('canvas'); c.width = 140; c.height = 108; const sh = Math.min(th, tw * 108 / 140); c.getContext('2d').drawImage(tmp, 0, (th - sh) / 2, tw, sh, 0, 0, 140, 108); b.appendChild(c);
-      b.insertAdjacentHTML('beforeend', `<span class="nst">${[0, 1, 2].map(k => k < starsOf(ch, l) ? I.star : I.starOff).join('')}</span>`);
-    } else b.innerHTML = open ? `<span class="num">${gnum(ch, l)}</span>` : I.lock;
-    if (tier && !done) b.insertAdjacentHTML('beforeend', `<span class="badge-tier">${I.flame}</span>`);
+    const b = document.createElement('button');
     b.addEventListener('click', () => { sClick(); openLevel(ch, l); });
     map.appendChild(b); nodeEls[key(ch, l)] = b;
   }
   pinEl = document.createElement('div'); pinEl.className = 'pin'; pinEl.innerHTML = I.pin;
-  const mp = nodePos(cur.ch, cur.lvl); pinEl.style.left = mp.x + 'px'; pinEl.style.top = mp.y + 'px';
   map.appendChild(pinEl);
+}
+function paintRegions(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  for (const {c, top, h} of regions){
+    c.width = Math.round(mapW * dpr); c.height = Math.round(h * dpr);
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
+  }
+}
+function layoutMap(w){
+  mapW = w; buildScene(); paintRegions();
+  for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){ const {x, y} = nodePos(ch, l), b = nodeEls[key(ch, l)]; b.style.left = x + 'px'; b.style.top = y + 'px'; }
+}
+function renderNode(ch, l, cur){
+  const k = key(ch, l), b = nodeEls[k], done = isDone(ch, l), open = levelOpen(ch, l), tier = levelCfg(ch, l).tier;
+  const isCur = cur.ch === ch && cur.lvl === l && !done;
+  b.className = 'node' + (done ? ' done' : '') + (!open ? ' locked' : isCur ? ' cur' : '') + (done ? '' : tier === 1 ? ' hard' : tier === 2 ? ' vhard' : '');
+  const state = done ? 'done' + starsOf(ch, l) : open ? 'open' : 'locked';
+  if (nodeState[k] === state) return;
+  nodeState[k] = state;
+  b.setAttribute('aria-label', `Уровень ${gnum(ch, l)}, глава ${CHAPTERS[ch].name}${tier ? ', ' + TIER_NAMES[tier].toLowerCase() : ''}${done ? ', пройден' : open ? '' : ', закрыт'}`);
+  if (done){
+    b.replaceChildren(thumb(ch, l));
+    b.insertAdjacentHTML('beforeend', `<span class="nst">${[0, 1, 2].map(i => i < starsOf(ch, l) ? I.star : I.starOff).join('')}</span>`);
+  } else b.innerHTML = open ? `<span class="num">${gnum(ch, l)}</span>` : I.lock;
+  if (tier && !done) b.insertAdjacentHTML('beforeend', `<span class="badge-tier">${I.flame}</span>`);
+}
+// Puts the pin on a node at once, without the slide its transition would give.
+function placePin(ch, lvl){
+  const {x, y} = nodePos(ch, lvl), left = x + 'px', top = y + 'px';
+  if (pinEl.style.left === left && pinEl.style.top === top) return;
+  pinEl.style.transition = 'none'; pinEl.style.left = left; pinEl.style.top = top;
+  void pinEl.offsetWidth; pinEl.style.transition = '';
+}
+export function renderMap(){
+  if (!pinEl) createMap();
+  const w = $('#mapScroll').clientWidth || window.innerWidth;
+  if (w !== mapW) layoutMap(w);
+  const cur = frontier();
+  for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++) renderNode(ch, l, cur);
+  placePin(cur.ch, cur.lvl);
   renderChest(); renderDailyBtn(); renderSide();
   const cta = $('#cta'); cta.textContent = `Уровень ${gnum(cur.ch, cur.lvl)}`; cta.onclick = () => { sClick(); openLevel(cur.ch, cur.lvl); };
   renderCoins();
 }
+// The sprites came after the first paint: make the map again, now with them. Once, at start; only repainting the
+// chunks would also do, but nodes kept from before the first paint come out a shade different at their edges.
+export function rebuildMap(){ pinEl = null; renderMap(); }
 export function scrollToNode(ch, lvl, smooth){
   const sc = $('#mapScroll'), {y} = nodePos(ch, lvl);
   sc.scrollTo({top:Math.max(0, y - sc.clientHeight * .55), behavior:smooth && !reduceMotion ? 'smooth' : 'auto'});
 }
 export function showScreen(name){ $('#mapScreen').classList.toggle('active', name === 'map'); $('#gameScreen').classList.toggle('active', name === 'game'); }
-export function showMap(){ endSession(); hideNudge(); showScreen('map'); tutPlace(); buildMap(); const cur = frontier(); scrollToNode(cur.ch, cur.lvl, false); musicChapter(cur.ch); }
+export function showMap(){ endSession(); hideNudge(); showScreen('map'); tutPlace(); renderMap(); const cur = frontier(); scrollToNode(cur.ch, cur.lvl, false); musicChapter(cur.ch); }
 export function nextOf(ch, lvl){ if (lvl < LEVELS) return {ch, lvl:lvl + 1}; if (ch < CHAPTERS.length - 1) return {ch:ch + 1, lvl:1}; return null; }
 export function goNext(nx){
   const from = {ch:G.ch, lvl:G.lvl};
-  endSession(); closePopup(true); showScreen('map'); buildMap();
+  endSession(); closePopup(true); showScreen('map'); renderMap();
   const fp = nodePos(from.ch, from.lvl); pinEl.style.transition = 'none'; pinEl.style.left = fp.x + 'px'; pinEl.style.top = fp.y + 'px';
   scrollToNode(from.ch, from.lvl, false);
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -264,5 +303,5 @@ export function mapToast(msg){ const t = $('#mapToast'); t.textContent = msg; t.
 let mapResizeT = 0, lastMapW = 0;
 new ResizeObserver(() => {
   const w = $('#mapScroll').clientWidth; if (!w || Math.abs(w - lastMapW) < 2) return; lastMapW = w;
-  clearTimeout(mapResizeT); mapResizeT = setTimeout(() => { const sc = $('#mapScroll'), ratio = sc.scrollTop / Math.max(1, totalH); buildMap(); sc.scrollTop = ratio * totalH; }, 150);
+  clearTimeout(mapResizeT); mapResizeT = setTimeout(() => { const sc = $('#mapScroll'), ratio = sc.scrollTop / Math.max(1, totalH); renderMap(); sc.scrollTop = ratio * totalH; }, 150);
 }).observe($('#mapScroll'));

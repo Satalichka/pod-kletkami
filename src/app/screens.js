@@ -4,7 +4,7 @@ import {addCoins, showGain, syncCoins} from './economy.js';
 import {BLOTS, I} from './icons.js';
 import {BOOSTERS, BOOST_FROM, CHEST_REWARD, CHEST_SIZE, CUPS, LEVELS, MONTHS_NOM, PRICES, RULES, STREAK_STEPS, dateOf, dayTitle, gnum, levelCfg, todayKey} from './config.js';
 import {boostIcon, closePopup, coinIc, iconBtn, openPopup, previewCanvas, starsRow, streakHTML, tierSub} from './ui.js';
-import {buildMap, goNext, mapToast, nextOf, renderChest, renderSide, showMap} from './map.js';
+import {goNext, mapToast, nextOf, renderChest, renderMap, renderSide, showMap} from './map.js';
 import {CHAPTERS, dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, persist, resetSave, save, starsOf} from './save.js';
 import {confetti, confettiAt} from './fx.js';
@@ -262,7 +262,7 @@ export function openSettings(){
     const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); sClick();
     if (sw.dataset.sw === 'sound') setSound(on); else setMusic(on);
   }));
-  p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; buildMap(); });
+  p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; renderMap(); });
   p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
   p.querySelector('[data-dev="tut"]').addEventListener('click', () => { resetTutorial(); closePopup(true); openLevel(0, 1); });
   const r = p.querySelector('[data-dev="reset"]');

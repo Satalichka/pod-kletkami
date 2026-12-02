@@ -8,13 +8,13 @@ import {genWorker} from './gen.js';
 import {loadAllSprites} from './sprites.js';
 import {mus, setMusic} from './audio.js';
 import {openCalendar, openChapterDone, openChest, openGallery, openLevel, openPause, openSettings, openShop} from './screens.js';
-import {SCENE, buildMap, scrollToNode, showMap} from './map.js';
+import {SCENE, rebuildMap, renderMap, scrollToNode, showMap} from './map.js';
 
 /* boot */
-buildMap();
+renderMap();
 loadAllSprites().then(ok => {
   if (!ok) return;
-  const sc = $('#mapScroll'), keep = sc.scrollTop; buildMap(); sc.scrollTop = keep;
+  const sc = $('#mapScroll'), keep = sc.scrollTop; rebuildMap(); sc.scrollTop = keep;
 });
 const start = frontier();
 requestAnimationFrame(() => scrollToNode(start.ch, start.lvl, false));

@@ -143,6 +143,22 @@ test('a save from a newer version is not overwritten')('''async () => { ''' + SL
   if (localStorage.getItem('pk-save') !== before) bad.push('overwritten: ' + localStorage.getItem('pk-save'));
   __pk.showMap(); return bad; }''')
 
+# The map: built once, then only its nodes, pin and header are brought up to date.
+test('the map shows a win when you come back to it')('''async () => { ''' + SLEEP + '''
+  __pk.startLevel(0, 1, []); await __pk.begin(24); __pk.win(); await sleep(100); __pk.showMap();
+  const node = n => document.querySelector(`#map .node[aria-label^="Уровень ${n},"]`), n1 = node(1), n2 = node(2), pin = document.querySelector('#map .pin'), bad = [];
+  if (!n1.classList.contains('done') || !n1.querySelector('canvas') || n1.querySelectorAll('.nst svg').length !== 3) bad.push('level 1 is not shown as done: ' + n1.className);
+  if (!n2.classList.contains('cur') || n2.getAttribute('aria-label').includes('закрыт')) bad.push('level 2 is not the current one: ' + n2.className);
+  if (pin.style.left !== n2.style.left || pin.style.top !== n2.style.top) bad.push('the pin is not on level 2');
+  if (document.querySelector('#cta').textContent !== 'Уровень 2') bad.push('button: ' + document.querySelector('#cta').textContent);
+  if (document.querySelectorAll('#map .node').length !== 36 || document.querySelectorAll('#map .pin').length !== 1) bad.push('nodes or pins were added');
+  return bad; }''')
+
+test('coming back to the map takes under 30 ms')('''async () => { ''' + SLEEP + '''
+  __pk.showMap(); const t = [];
+  for (let i = 0; i < 5; i++){ await sleep(30); const a = performance.now(); __pk.showMap(); t.push(performance.now() - a); }
+  t.sort((a, b) => a - b); return t[2] < 30 ? [] : [`showMap took ${t[2].toFixed(1)} ms (median of 5)`]; }''')
+
 # Tests whose name is in AFTER run a second check after the page is reloaded.
 AFTER = {}
 test('a win survives a reload')('''async () => { ''' + SLEEP + SAVED + '''
