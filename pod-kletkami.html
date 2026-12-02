@@ -621,9 +621,12 @@ button.dwell:active{transform:translateY(1px)}
   <div id="flyLayer"></div>
 </div>
 
+<script src="src/levels.js"></script>
+<script src="src/engine.js"></script>
 <script>
 (() => {
 'use strict';
+const E = window.PKEngine, L = window.PKLevels;   // engine and level design live in src/, shared with the worker and the tests
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -631,7 +634,7 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
-function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const mulberry32 = E.mulberry32;
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 const rnd = (a, b) => a + Math.random() * (b - a);
 function hexA(h, a){ const n = parseInt(h.slice(1), 16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; }
@@ -754,7 +757,7 @@ const CHAPTERS = [
     fields:'Мельница под луной', forest:'Ночной лес', lighthouse:'Свет маяка', castle:'Спящий замок', balloons:'Шары под звёздами'}}
 ];
 const COMPS = ['hills','lake','village','sea','fields','mountains','forest','lighthouse','castle','balloons'];
-const LEVELS = 12;
+const LEVELS = L.LEVELS;
 function levelArt(ch, lvl){
   return { seed:(Math.imul(ch + 1, 2654435761) ^ Math.imul(lvl, 40503) ^ 0x5bd1e995) >>> 0,
            pal:PAL[CHAPTERS[ch].pals[lvl % 2]], comp:COMPS[(lvl - 1 + ch * 4) % COMPS.length] };
@@ -1011,62 +1014,34 @@ function paintArt(ctx, W, H, art){
 /* =========================================================
    Levels: size, density, logic difficulty, helpers, difficulty tier
    ========================================================= */
-const SIZES = [
-  [[7,7],[8,8],[8,8],[9,9],[9,9],[9,10],[10,11],[10,11],[10,12],[11,12],[11,13],[12,13]],
-  [[12,13],[12,14],[12,14],[12,14],[12,15],[12,15],[13,15],[13,15],[13,16],[13,16],[13,16],[13,17]],
-  [[13,17],[14,17],[14,17],[14,17],[14,17],[15,17],[15,18],[15,18],[15,18],[16,18],[16,19],[16,20]]
-];
-// Hard and very hard levels, the way match-3 games pace them: a spike every few levels, the chapter finale is the hardest.
-const TIERS = [{6:1, 10:1, 12:2}, {4:1, 8:1, 12:2}, {3:1, 6:1, 9:1, 12:2}];
 const TIER_NAMES = ['', 'Сложный уровень', 'Очень сложный уровень'];
-// Level number across the whole map: chapter 2 starts at 13, chapter 3 at 25.
-const gnum = (ch, lvl) => ch * LEVELS + lvl;
-// One difficulty curve over all 36 levels: a new chapter continues where the last one ended, it never resets.
-// Base density and the number of required deductions only grow; hard levels add a spike on top.
-function levelCfg(ch, lvl){
-  const g = gnum(ch, lvl), [cols, rows] = SIZES[ch][lvl - 1], tier = TIERS[ch][lvl] || 0;
-  const dens = (g <= LEVELS ? .12 + .045 * (g - 1) / (LEVELS - 1) : .165 + .05 * (g - LEVELS) / (LEVELS * 2)) + tier * .012;
-  const c = {cols, rows, tier, mines:Math.round(cols * rows * dens), maxAdv:99, rings:false, fade:false};
-  if (g <= LEVELS){
-    c.minAdv = g <= 5 ? 0 : g <= 9 ? 1 : 2; c.maxAdv = g <= 3 ? 0 : 99;
-    c.rings = g <= 3; c.fade = g <= 7; c.free = g <= 3 ? 3 : g <= 7 ? 2 : 1; c.hearts = 3;
-  } else { c.minAdv = 3 + Math.round((g - LEVELS - 1) / (LEVELS * 2 - 1) * 7); c.free = g <= LEVELS + 6 ? 1 : 0; c.hearts = 2; }
-  c.minAdv += tier * 2;
-  fitToScreen(c, dens);
-  c.reward = 20 + [0, 10, 25][tier];
-  return c;
-}
+const gnum = L.gnum;
+// The level as designed (src/levels.js), fitted to the screen.
+const levelCfg = (ch, lvl) => fitToScreen(L.levelCfg(ch, lvl));
 // On small screens shrink the board so every cell stays at least ~30px for a finger
-function fitToScreen(c, dens){
+function fitToScreen(c){
+  const dens = c.dens;
   const aw = Math.min(window.innerWidth || 800, 900) - 48, ah = (window.innerHeight || 800) - 300;
   const maxCols = Math.max(7, Math.floor(aw / 30)), maxRows = Math.max(8, Math.floor(ah / 30));
   if (c.cols > maxCols || c.rows > maxRows){
     c.cols = Math.min(c.cols, maxCols); c.rows = Math.min(c.rows, maxRows);
     c.mines = Math.round(c.cols * c.rows * dens);   // the logic target stays: a smaller board must not make a later level easier
   }
-  c.coins = Math.max(2, Math.min(6, Math.round(c.cols * c.rows / 45)));
-  return c;
+  return withCoins(c);
 }
+const withCoins = c => (c.coins = Math.max(2, Math.min(6, Math.round(c.cols * c.rows / 45))), c);
 
-/* Daily picture: one board per calendar day. Easy on Monday, harder towards Sunday; the rule changes by weekday. */
+/* Daily picture: one board per calendar day, the same for every player (seeded by the date, fixed start). */
 const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const MONTHS_NOM = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const dkOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayKey = () => dkOf(new Date());
 const dateOf = dk => { const [y, m, d] = dk.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 const dayTitle = dk => { const d = dateOf(dk); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
-const dayHash = dk => { let h = 2166136261; for (const ch of dk) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
-function dailyCfg(dk){
-  const dow = (dateOf(dk).getDay() + 6) % 7;
-  const cols = 9 + (dow >> 1), rows = cols + 3, dens = .14 + dow * .007;
-  const c = {cols, rows, tier:dow >= 5 ? 1 : 0, mines:Math.round(cols * rows * dens), minAdv:1 + Math.round(dow * .8), maxAdv:99, rings:false, fade:false,
-             free:1, hearts:dow <= 1 ? 3 : 2};
-  fitToScreen(c, dens);
-  c.reward = 40;
-  return c;
-}
+// Not fitted to the screen: the board must be identical on every device.
+const dailyCfg = dk => withCoins(L.dailyCfg((dateOf(dk).getDay() + 6) % 7));
 function dailyArt(dk){
-  const h = dayHash(dk), keys = Object.keys(PAL);
+  const h = E.hashStr(dk), keys = Object.keys(PAL);
   return {seed:h, pal:PAL[keys[h % keys.length]], comp:COMPS[(h >>> 8) % COMPS.length]};
 }
 /* Boosters before a level. Winning new levels in a row makes them free, one by one. */
@@ -1320,112 +1295,33 @@ function showGain(n, fromEl){
 /* =========================================================
    Engine
    ========================================================= */
-let NB4 = [];
-function buildNeighbors(rows, cols){
-  NB = []; NB4 = [];
-  for (let i = 0; i < rows * cols; i++){
-    const r = Math.floor(i / cols), c = i % cols, a = [], b = [];
-    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++){
-      if (!dr && !dc) continue; const rr = r + dr, cc = c + dc;
-      if (rr >= 0 && rr < rows && cc >= 0 && cc < cols){ a.push(rr * cols + cc); if (!dr || !dc) b.push(rr * cols + cc); }
-    }
-    NB.push(a); NB4.push(b);
-  }
+/* Boards are generated in a worker (src/gen-worker.js), so a long search never freezes the screen.
+   If the worker can't start (opened from a file, blocked by the host) or stops answering, the page generates itself. */
+let genWorker = null, genSeq = 0;
+const genWait = new Map();
+function genFallback(){
+  if (genWorker) genWorker.terminate(); genWorker = false;
+  for (const [id, w] of genWait){ genWait.delete(id); clearTimeout(w.t); w.res(E.generate(w.opts)); }
 }
-// Cells within `rad` steps of i (a square around it).
-function around(i, rad){
-  const r0 = Math.floor(i / G.cols), c0 = i % G.cols, out = [];
-  for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++){
-    const rr = r0 + dr, cc = c0 + dc; if (rr >= 0 && rr < G.rows && cc >= 0 && cc < G.cols) out.push(rr * G.cols + cc);
-  }
-  return out;
+function genWorkerGet(){
+  if (genWorker !== null) return genWorker;
+  try {
+    genWorker = new Worker('src/gen-worker.js');
+    genWorker.onmessage = e => { const w = genWait.get(e.data.id); if (!w) return; genWait.delete(e.data.id); clearTimeout(w.t); w.res(e.data); };
+    genWorker.onerror = e => { e.preventDefault(); genFallback(); };
+  } catch (e){ genWorker = false; }
+  return genWorker;
 }
-function computeAdj(){ for (let i = 0; i < G.N; i++){ let n = 0; for (const y of NB[i]) n += G.mine[y]; G.adj[i] = n; } }
-// Returns -1 if the board needs a guess, otherwise how many times two numbers (or the mine count) had to be compared.
-function solve(first){
-  const {N, M, cols, rows, adj} = G, nb = NB, k = new Int8Array(N);
-  let safeLeft = N - M, known = 0, adv = 0;
-  const open = i => { const st = [i]; while (st.length){ const x = st.pop(); if (k[x]) continue; k[x] = 1; safeLeft--; if (adj[x] === 0) for (const y of nb[x]) if (!k[y]) st.push(y); } };
-  const mark = i => { if (!k[i]){ k[i] = 2; known++; } };
-  open(first);
-  while (safeLeft > 0){
-    let prog = false; const cons = [], byIdx = new Map();
-    for (let i = 0; i < N; i++){
-      if (k[i] !== 1 || !adj[i]) continue;
-      let need = adj[i]; const u = [];
-      for (const y of nb[i]){ if (k[y] === 2) need--; else if (!k[y]) u.push(y); }
-      if (!u.length) continue;
-      if (need === 0){ u.forEach(open); prog = true; }
-      else if (need === u.length){ u.forEach(mark); prog = true; }
-      else { const c = {i, u, need}; cons.push(c); byIdx.set(i, c); }
-    }
-    if (prog) continue;
-    outer: for (const A of cons){
-      const ar = Math.floor(A.i / cols), acn = A.i % cols;
-      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++){
-        if (!dr && !dc) continue; const rr = ar + dr, cc = acn + dc;
-        if (rr < 0 || rr >= rows || cc < 0 || cc >= cols) continue;
-        const B = byIdx.get(rr * cols + cc); if (!B) continue;
-        const onlyA = A.u.filter(x => !B.u.includes(x)), onlyB = B.u.filter(x => !A.u.includes(x));
-        if (onlyA.length === A.u.length || !(onlyA.length + onlyB.length)) continue;
-        if (A.need - B.need === onlyA.length){ onlyA.forEach(mark); onlyB.forEach(open); prog = true; adv++; break outer; }
-      }
-    }
-    if (prog) continue;
-    const unk = []; for (let i = 0; i < N; i++) if (!k[i]) unk.push(i);
-    const rem = M - known;
-    if (rem === 0){ unk.forEach(open); prog = true; adv++; }
-    else if (rem === unk.length){ unk.forEach(mark); prog = true; adv++; }
-    if (!prog) return -1;
-  }
-  return adv;
-}
-function generate(first, cfg, budget = 1500){
-  const safe = new Set(G.boost.has('wide') ? around(first, 2) : [first, ...NB[first]]), pool = [];
-  for (let i = 0; i < G.N; i++) if (!safe.has(i)) pool.push(i);
-  const until = performance.now() + budget; let best = null, bestAdv = -1;
-  do {
-    for (let k = 0; k < G.M; k++){ const j = k + Math.floor(Math.random() * (pool.length - k)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
-    G.mine.fill(0); for (let k = 0; k < G.M; k++) G.mine[pool[k]] = 1;
-    computeAdj();
-    const adv = solve(first);
-    if (adv >= 0 && adv <= cfg.maxAdv){
-      if (adv >= cfg.minAdv){ G.adv = adv; return true; }
-      if (adv > bestAdv){ bestAdv = adv; best = G.mine.slice(); }
-    }
-  } while (performance.now() < until);
-  if (best){ G.mine.set(best); computeAdj(); G.adv = bestAdv; return true; }
-  G.adv = -1; return false;
+function generateAsync(opts){
+  const w = genWorkerGet();
+  if (!w) return Promise.resolve(E.generate(opts));
+  return new Promise(res => { const id = ++genSeq; genWait.set(id, {res, opts, t:setTimeout(genFallback, 6000)}); w.postMessage({...opts, id}); });
 }
 // A safe hidden cell a careful player could deduce from the visible numbers, with the numbers that prove it.
 function deducibleSafe(){
-  const {N, cols, rows} = G, nb = NB, k = new Int8Array(N);
-  for (let i = 0; i < N; i++) k[i] = G.st[i] === 1 ? 1 : G.st[i] === 3 || G.given.has(i) ? 2 : 0;
-  for (let pass = 0; pass < 40; pass++){
-    let prog = false; const cons = [], byIdx = new Map();
-    for (let i = 0; i < N; i++){
-      if (k[i] !== 1 || !G.adj[i]) continue;
-      let need = G.adj[i]; const u = [];
-      for (const y of nb[i]){ if (k[y] === 2) need--; else if (!k[y]) u.push(y); }
-      if (!u.length) continue;
-      if (need === 0) return {cell:u[0], proof:[i], kind:'done'};
-      if (need === u.length){ u.forEach(y => k[y] = 2); prog = true; }
-      else { const c = {i, u, need}; cons.push(c); byIdx.set(i, c); }
-    }
-    if (prog) continue;
-    for (const A of cons){
-      const ar = Math.floor(A.i / cols), acn = A.i % cols;
-      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++){
-        const rr = ar + dr, cc = acn + dc; if ((!dr && !dc) || rr < 0 || rr >= rows || cc < 0 || cc >= cols) continue;
-        const B = byIdx.get(rr * cols + cc); if (!B) continue;
-        const onlyA = A.u.filter(x => !B.u.includes(x)), onlyB = B.u.filter(x => !A.u.includes(x));
-        if (onlyA.length === A.u.length || !(onlyA.length + onlyB.length)) continue;
-        if (A.need - B.need === onlyA.length){ if (onlyB.length) return {cell:onlyB[0], proof:[A.i, B.i], kind:'pair'}; onlyA.forEach(y => k[y] = 2); prog = true; }
-      }
-    }
-    if (!prog) return null;
-  }
-  return null;
+  const k = new Int8Array(G.N);
+  for (let i = 0; i < G.N; i++) k[i] = G.st[i] === 1 ? 1 : G.st[i] === 3 || G.given.has(i) ? 2 : 0;
+  return E.deducibleSafe(G.grid, G.adj, k);
 }
 
 /* =========================================================
@@ -1466,7 +1362,10 @@ function startLevel(ch, lvl, boost = []){
               title:`Уровень ${gnum(ch, lvl)}`, fresh:!isDone(ch, lvl), boost});
 }
 function startDaily(dk){
-  startBoard({kind:'daily', dk, cfg:dailyCfg(dk), art:dailyArt(dk), artKey:'d' + dk, name:`Картина дня, ${dayTitle(dk)}`, title:dayTitle(dk), fresh:false, boost:[]});
+  const cfg = dailyCfg(dk), first = L.dailyStart(cfg);
+  startBoard({kind:'daily', dk, cfg, seed:E.hashStr('daily-' + dk), art:dailyArt(dk), artKey:'d' + dk, name:`Картина дня, ${dayTitle(dk)}`, title:dayTitle(dk), fresh:false, boost:[]});
+  // Everyone starts from the same opening, so everyone solves the same board.
+  begin(first).then(ok => { if (ok){ showOpened(floodReveal(first)); after(); } });
 }
 // Starting over keeps only the free streak boosters (paid ones were spent on the last try).
 function restartCurrent(){
@@ -1477,10 +1376,10 @@ function startBoard(spec){
   endSession(); closePopup(true);
   const cfg = spec.cfg, boost = new Set(spec.boost), N = cfg.cols * cfg.rows, eff = boost.has('life') ? {...cfg, hearts:cfg.hearts + 1} : cfg;
   G = {...spec, boost, cfg, eff, rows:cfg.rows, cols:cfg.cols, M:cfg.mines, N, mine:new Uint8Array(N), adj:new Int8Array(N), st:new Uint8Array(N),
-       given:new Set(),
+       given:new Set(), grid:E.makeGrid(cfg.rows, cfg.cols), seed:spec.seed != null ? spec.seed : E.randomSeed(), pending:false,
        started:false, over:false, won:false, hearts:eff.hearts, free:eff.free, hintsUsed:0, mistakes:0, elapsed:0, first:-1, adv:0,
        coinCells:new Set(), coinsFound:0, streakBefore:null};
-  buildNeighbors(cfg.rows, cfg.cols);
+  NB = G.grid.NB; genWorkerGet();
   const pal = spec.art.pal, gs = $('#gameScreen');
   gs.style.setProperty('--g1', pal.sky[1]); gs.style.setProperty('--g2', shade(pal.hills[2], -.1));
   const sub = $('#gSub');
@@ -1548,34 +1447,36 @@ function hitMine(i){
   updateHUD();
   if (G.hearts <= 0) lose();
 }
-function begin(i){
-  G.first = i;
-  if (!generate(i, G.cfg)){
-    // No solvable board within the budget: drop the depth requirement, then thin the blots until one solves.
-    const loose = {...G.cfg, minAdv:0, maxAdv:99};
-    while (!generate(i, loose, 300) && G.M > 1) G.M = Math.max(1, Math.round(G.M * .9));
-  }
-  if (G.adv < G.cfg.minAdv) console.warn(`[pk] board easier than planned: adv ${G.adv} < ${G.cfg.minAdv}, ${G.cols}x${G.rows}, ${G.M} blots`);
+// The first tap: build the board around it. Resolves true when the board is ready, false if the player left meanwhile.
+async function begin(i){
+  if (G.started || G.pending) return false;
+  const g = G; g.pending = true;
+  const r = await generateAsync({rows:g.rows, cols:g.cols, mines:g.M, first:i, wide:g.boost.has('wide'), minAdv:g.cfg.minAdv, maxAdv:g.cfg.maxAdv, seed:g.seed,
+    ...(g.kind === 'daily' ? {maxTries:L.DAILY_TRIES, budgetMs:Infinity} : {budgetMs:1500})});
+  if (G !== g) return false;
+  g.pending = false; g.first = i; g.mine = r.mine; g.adj = r.adj; g.adv = r.adv; g.M = r.mines;
+  if (r.short || r.relaxed) console.warn(`[pk] board easier than planned (seed ${g.seed}, first ${i}): adv ${r.adv} < ${g.cfg.minAdv}${r.relaxed ? ', relaxed' : ''}, ${g.cols}x${g.rows}, ${g.M} blots`);
   const banned = new Set([i, ...NB[i]]), c = [];
   for (let k = 0; k < G.N; k++) if (!G.mine[k] && !banned.has(k)) c.push(k);
   for (let k = 0; k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(Math.random() * c.length), 1)[0]);
   G.started = true; lastTick = performance.now();
-  say('', true);
+  say('', true); updateHUD();
   if (G.boost.has('flags')){
     const r0 = Math.floor(i / G.cols), c0 = i % G.cols, ms = [];
     for (let k = 0; k < G.N; k++) if (G.mine[k]) ms.push([k, Math.hypot(Math.floor(k / G.cols) - r0, k % G.cols - c0) + Math.random() * 1.5]);
     ms.sort((a, b) => a[1] - b[1]).slice(0, 3).forEach(([k], n) => { G.given.add(k); G.st[k] = 2; later(500 + n * 220, () => { renderCell(k); sFlag(true); }); });
   }
+  return true;
 }
 function act(){ lastAct = performance.now(); coachShown = false; hideNudge(); }
 function primary(i){
-  if (!G || G.over || hinting) return;
+  if (!G || G.over || G.pending || hinting) return;
   if (G.tut && mode === 'dig' && !tutAllow('open', i)) return;
   act();
   const s = G.st[i];
   if (mode === 'flag' && (s === 0 || s === 2)){ if (G.started) toggleFlag(i); else say('Сначала откройте первую клетку'); return; }
   if (s === 0){
-    if (!G.started) begin(i);
+    if (!G.started){ begin(i).then(ok => { if (ok){ showOpened(floodReveal(i)); after(); } }); return; }
     if (G.mine[i]) hitMine(i); else showOpened(floodReveal(i));
     after();
   } else if (s === 1 && G.adj[i] > 0) chord(i);
@@ -2524,16 +2425,7 @@ const start = frontier();
 requestAnimationFrame(() => scrollToNode(start.ch, start.lvl, false));
 if (!starsEarned()) setTimeout(() => openLevel(0, 1), 500);
 // Debug: the board must follow the classic rule everywhere. Returns a list of problems (empty = fine).
-function checkBoard(){
-  const bad = [];
-  for (let i = 0; i < G.N; i++){
-    let n = 0; for (const y of NB[i]) n += G.mine[y];
-    if (!G.mine[i] && G.adj[i] !== n) bad.push(`number at ${i} shows ${G.adj[i]}, real ${n}`);
-  }
-  for (const k of G.given) if (!G.mine[k]) bad.push(`bonus flag ${k} is not on a blot`);
-  if (G.started && solve(G.first) < 0) bad.push('board needs a guess');
-  return bad;
-}
-window.__pk = { checkBoard, win, hitMine, showOpened, get hinting(){ return hinting; }, begin:i => { if (!G.started) begin(i); }, get G(){ return G; }, get mode(){ return mode; }, confetti, openChapterDone, setMusic, get mus(){ return mus; }, get SCENE(){ return SCENE; }, paintArt, PAL, COMPS, startLevel, startDaily, openCalendar, openGallery, setStreak:n => { streak = n; saveEco(); }, openLevel, openShop, openPause, openSettings, openChest, useHint, showMap };
+function checkBoard(){ return E.checkBoard(G.grid, G.mine, G.adj, G.started ? G.first : -1, [...G.given]); }
+window.__pk = { checkBoard, win, hitMine, showOpened, get hinting(){ return hinting; }, get genMode(){ return genWorker ? 'worker' : 'page'; }, begin:i => begin(i), get G(){ return G; }, get mode(){ return mode; }, confetti, openChapterDone, setMusic, get mus(){ return mus; }, get SCENE(){ return SCENE; }, paintArt, PAL, COMPS, startLevel, startDaily, openCalendar, openGallery, setStreak:n => { streak = n; saveEco(); }, openLevel, openShop, openPause, openSettings, openChest, useHint, showMap };
 })();
 </script>
