@@ -35,7 +35,7 @@ git worktree add /tmp/pk-base HEAD && python3 tools/tests/visual.py /tmp/pk-base
 ```
 Должно быть «no visual changes». Для видимых изменений — скриншоты 375×812 и десктопа глазами, все состояния (lessons, п. 5).
 
-**Где что запускается.** Сессия Claude Code работает прямо на Mac автора в папке проекта: здесь есть git (с доступом к GitHub), Node и Python. Playwright пока не установлен, поэтому `npm run test:browser` и `visual.py` не запустятся, пока не поставить `pip install playwright && playwright install chromium`. Игру смотреть во встроенном браузере: сервер описан в `.claude/launch.json` (порт 8766).
+**Где что запускается.** Сессия Claude Code работает прямо на Mac автора в папке проекта: здесь есть git (с доступом к GitHub), Node и Python. Для браузерных тестов и `visual.py` поставлены Playwright с Chromium и Pillow (2 декабря; на новой машине: `python3 -m pip install playwright pillow && python3 -m playwright install chromium`). `npm run test:browser` идёт около минуты. Игру смотреть во встроенном браузере: сервер описан в `.claude/launch.json` (порт 8766).
 
 **Правила кода** (подробно в HANDOFF, раздел 3):
 - Переменную модуля меняет только её модуль; остальным — функция или поле объекта.
