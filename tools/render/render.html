@@ -1,0 +1,136 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>sprite render</title>
+<style>body{margin:0;background:#888;font:14px sans-serif}#log{white-space:pre;padding:8px}#sheet{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#9CCB8E}#sheet img{background:rgba(255,255,255,.15)}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body><div id="sheet"></div><div id="log"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const FOREST = '/assets-src/kk_forest/KayKit_Forest_Nature_Pack_1.0_FREE/Assets/gltf/';
+const RES = '/assets-src/kk_res/KayKit_ResourceBits_1.0_FREE/Assets/gltf/';
+const NAT = '/assets-src/nature/glTF/';
+const R = 640;
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
+renderer.setSize(R, R); renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+const loader = new GLTFLoader();
+const log = m => { document.getElementById('log').textContent += m + '\n'; };
+const manifest = {};
+
+function rgb2hsl(r, g, b){ r/=255; g/=255; b/=255; const mx=Math.max(r,g,b), mn=Math.min(r,g,b); let h=0, s=0; const l=(mx+mn)/2;
+  if (mx!==mn){ const d=mx-mn; s=l>.5?d/(2-mx-mn):d/(mx+mn); h = mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4; h*=60; } return [h,s,l]; }
+function hsl2rgb(h, s, l){ h/=360; const f=(p,q,t)=>{ if(t<0)t+=1; if(t>1)t-=1; if(t<1/6)return p+(q-p)*6*t; if(t<1/2)return q; if(t<2/3)return p+(q-p)*(2/3-t)*6; return p; };
+  if (!s) return [l*255,l*255,l*255]; const q=l<.5?l*(1+s):l+s-l*s, p=2*l-q; return [f(p,q,h+1/3)*255,f(p,q,h)*255,f(p,q,h-1/3)*255]; }
+function recolor(img, variant){
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4){
+    if (!d[i+3]) continue;
+    let [h, s, l] = rgb2hsl(d[i], d[i+1], d[i+2]);
+    const green = h > 60 && h < 175 && s > .18;
+    if (variant === 'autumn' && green){ const k = Math.min(1, Math.max(0, (l - .2) / .45)); h = 12 + k * 30; s = Math.min(1, s * 1.05 + .1); l = l * .98 + .02; }
+    else if (variant === 'dusk'){
+      if (green){ h = 258 + (l - .4) * 30; s = s * .5; l = l * .86; }
+      else { s = s * .5; l = l * .68; }
+    }
+    else if (variant === 'night'){
+      const warm = h > 12 && h < 58 && s > .45 && l > .35;
+      if (warm){ s = Math.min(1, s * 1.1); l = Math.min(.8, l * 1.05); }
+      else if (green){ h = 258 + (l - .4) * 30; s = s * .5; l = l * .8; }
+      else { s = s * .6; l = l * .74; const c0 = hsl2rgb(h, s, l), k = .3; d[i] = c0[0] * (1 - k) + 92 * k; d[i+1] = c0[1] * (1 - k) + 80 * k; d[i+2] = c0[2] * (1 - k) + 168 * k; continue; }
+    }
+    else if (variant === 'gold'){ if (h > 25 && h < 60){ h = 42; s = Math.min(1, s * 1.35 + .05); l = Math.min(.88, l * 1.12); } }
+    const c = hsl2rgb(h, s, l); d[i] = c[0]; d[i+1] = c[1]; d[i+2] = c[2];
+  }
+  return img;
+}
+async function renderOne(path, name, maxSide, variants = ['']){
+  const gltf = await loader.loadAsync(path);
+  const scene = new THREE.Scene(), obj = gltf.scene;
+  obj.traverse(o => { if (o.isMesh){ o.castShadow = false; const m = o.material; if (m && m.map){ m.map.anisotropy = 8; } if (m && m.transparent && m.alphaTest === 0) m.alphaTest = .4; } });
+  scene.add(obj);
+  const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  obj.position.set(-c.x, -box.min.y, -c.z);
+  scene.add(new THREE.HemisphereLight(0xfffbe8, 0x6f6658, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff2da, 2.4); sun.position.set(-4, 7, 5); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xdce8ff, .6); fill.position.set(5, 2, 3); scene.add(fill);
+  const cam = new THREE.PerspectiveCamera(22, 1, .01, 1000);
+  const dir = new THREE.Vector3(.45, .62, 1).normalize(), maxDim = Math.max(size.x, size.y, size.z);
+  const dist = maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(11))) * 1.15;
+  const target = new THREE.Vector3(0, size.y * .5, 0);
+  cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target);
+  renderer.render(scene, cam);
+  const base = new THREE.Vector3(0, 0, 0).project(cam), bx = (base.x + 1) / 2 * R, by = (1 - base.y) / 2 * R;
+  const foot = new THREE.Vector3(size.x / 2, 0, 0).project(cam), footR = Math.max(12, Math.abs((foot.x + 1) / 2 * R - bx));
+  const src = document.createElement('canvas'); src.width = src.height = R; const sctx = src.getContext('2d'); sctx.drawImage(renderer.domElement, 0, 0);
+  const raw = sctx.getImageData(0, 0, R, R);
+  for (const v of variants){
+    const img = new ImageData(new Uint8ClampedArray(raw.data), R, R);
+    if (v) recolor(img, v);
+    const comp = document.createElement('canvas'); comp.width = comp.height = R; const cx = comp.getContext('2d');
+    const g = cx.createRadialGradient(bx, by, 0, bx, by, footR * 1.15); g.addColorStop(0, 'rgba(20,14,40,.34)'); g.addColorStop(1, 'rgba(20,14,40,0)');
+    cx.save(); cx.translate(bx, by); cx.scale(1, .42); cx.translate(-bx, -by); cx.fillStyle = g; cx.beginPath(); cx.arc(bx, by, footR * 1.15, 0, 7); cx.fill(); cx.restore();
+    const tmp = document.createElement('canvas'); tmp.width = tmp.height = R; tmp.getContext('2d').putImageData(img, 0, 0); cx.drawImage(tmp, 0, 0);
+    const d = cx.getImageData(0, 0, R, R).data; let x0 = R, y0 = R, x1 = 0, y1 = 0;
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) if (d[(y * R + x) * 4 + 3] > 6){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(R - 1, x1 + 2); y1 = Math.min(R - 1, y1 + 2);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, maxSide / Math.max(w, h)), ow = Math.round(w * k), oh = Math.round(h * k);
+    const out = document.createElement('canvas'); out.width = ow; out.height = oh; const octx = out.getContext('2d'); octx.imageSmoothingQuality = 'high';
+    octx.drawImage(comp, x0, y0, w, h, 0, 0, ow, oh);
+    const nm = name + (v ? '_' + v : ''), png = out.toDataURL('image/png');
+    manifest[nm] = {w:ow, h:oh, ax:+((bx - x0) * k).toFixed(1), ay:+((by - y0) * k).toFixed(1)};
+    await fetch('/save', {method:'POST', body:JSON.stringify({name:nm, png})});
+    const im = new Image(); im.src = png; im.title = nm; document.getElementById('sheet').appendChild(im);
+  }
+  scene.remove(obj);
+  log('ok ' + name);
+}
+const jobs = [];
+const SEASON = ['', 'autumn', 'dusk'];
+for (const t of ['Tree_1_A','Tree_1_B','Tree_2_A','Tree_2_B','Tree_3_A','Tree_3_B','Tree_4_A','Tree_4_B','Tree_Bare_1_A','Tree_Bare_2_A']) jobs.push([FOREST + t + '_Color1.gltf', 'tree_' + t.slice(5).toLowerCase(), 190, t.includes('Bare') ? ['', 'dusk'] : SEASON]);
+for (const t of ['Bush_1_A','Bush_2_A','Bush_3_A','Bush_4_A']) jobs.push([FOREST + t + '_Color1.gltf', 'bush_' + t.slice(5).toLowerCase(), 130, SEASON]);
+for (const t of ['Rock_1_A','Rock_1_E','Rock_2_A','Rock_3_A','Rock_3_D']) jobs.push([FOREST + t + '_Color1.gltf', 'rock_' + t.slice(5).toLowerCase(), 130, ['', 'dusk']]);
+for (const t of ['Gold_Nuggets','Gold_Bars_Stack_Small','Gold_Bars_Stack_Medium','Gold_Bar']) jobs.push([RES + t + '.gltf', t.toLowerCase(), 220, ['gold']]);
+for (const t of ['Wood_Log_Stack','Wood_Log_A','Wood_Planks_Stack_Small']) jobs.push([RES + t + '.gltf', t.toLowerCase(), 220, ['']]);
+for (const t of ['Flower_3_Group','Flower_4_Group','Mushroom_Common','Mushroom_Laetiporus','Bush_Common_Flowers','Pebble_Round_2']) jobs.push([NAT + t + '.gltf', 'nat_' + t.toLowerCase(), 110, ['']]);
+const HEX = '/assets-src/kk_hex/KayKit_Medieval_Hexagon_Pack_1.0_FREE/Assets/gltf/', HAL = '/assets-src/kk_hal/KayKit_HalloweenBits_1.0_FREE/Assets/gltf/';
+const props = [
+  [HEX + 'buildings/blue/building_home_A_blue.gltf', 'b_home_a_blue', 200, ['']],
+  [HEX + 'buildings/red/building_home_B_red.gltf', 'b_home_b_red', 200, ['', 'night']],
+  [HEX + 'buildings/yellow/building_windmill_yellow.gltf', 'b_windmill_yellow', 220, ['']],
+  [HEX + 'buildings/blue/building_well_blue.gltf', 'b_well_blue', 150, ['', 'night']],
+  [HEX + 'buildings/green/building_market_green.gltf', 'b_market_green', 210, ['']],
+  [HEX + 'buildings/yellow/building_home_A_yellow.gltf', 'b_home_a_yellow', 200, ['']],
+  [HEX + 'buildings/red/building_tavern_red.gltf', 'b_tavern_red', 210, ['']],
+  [HEX + 'buildings/neutral/building_grain.gltf', 'b_grain', 180, ['']],
+  [HEX + 'buildings/red/building_lumbermill_red.gltf', 'b_lumbermill_red', 210, ['']],
+  [HEX + 'buildings/blue/building_church_blue.gltf', 'b_church_blue', 220, ['night']],
+  [HEX + 'decoration/props/barrel.gltf', 'p_barrel', 80, ['', 'night']],
+  [HEX + 'decoration/props/crate_A_small.gltf', 'p_crate', 80, ['']],
+  [HEX + 'decoration/props/sack.gltf', 'p_sack', 80, ['']],
+  [HEX + 'decoration/props/wheelbarrow.gltf', 'p_wheelbarrow', 110, ['']],
+  [HEX + 'decoration/props/resource_lumber.gltf', 'p_lumber', 110, ['']],
+  [HEX + 'buildings/neutral/fence_wood_straight.gltf', 'p_fence', 130, ['']],
+  [HEX + 'decoration/props/flag_red.gltf', 'p_flag_red', 90, ['']],
+  [HEX + 'decoration/props/tent.gltf', 'p_tent', 150, ['']],
+  [HEX + 'decoration/nature/waterlily_A.gltf', 'w_lily_a', 70, ['', 'night']],
+  [HEX + 'decoration/nature/waterlily_B.gltf', 'w_lily_b', 70, ['', 'night']],
+  [HAL + 'crypt.gltf', 'h_crypt', 220, ['night']],
+  [HAL + 'grave_A.gltf', 'h_grave_a', 90, ['night']],
+  [HAL + 'gravestone.gltf', 'h_gravestone', 90, ['night']],
+  [HAL + 'gravemarker_A.gltf', 'h_gravemarker', 80, ['night']],
+  [HAL + 'post_lantern.gltf', 'h_post_lantern', 140, ['night']],
+  [HAL + 'lantern_standing.gltf', 'h_lantern', 90, ['night']],
+  [HAL + 'fence.gltf', 'h_fence', 130, ['night']],
+  [HAL + 'arch_gate.gltf', 'h_arch_gate', 200, ['night']],
+  [HAL + 'tree_dead_large_decorated.gltf', 'h_tree_dead', 200, ['night']],
+  [HAL + 'pumpkin_orange_jackolantern.gltf', 'h_jack_orange', 80, ['']],
+  [HAL + 'pumpkin_yellow_jackolantern.gltf', 'h_jack_yellow', 80, ['']],
+  [HAL + 'pumpkin_orange.gltf', 'h_pumpkin', 80, ['']],
+  [HAL + 'tree_pine_orange_large.gltf', 'h_pine_orange', 200, ['']],
+  [HAL + 'tree_pine_yellow_medium.gltf', 'h_pine_yellow', 180, ['']]
+];
+window.runProps = async (only) => { for (const j of props){ if (only && !only.includes(j[1])) continue; try{ await renderOne(...j); }catch(e){ log('ERR ' + j[1] + ' ' + e.message); } } await fetch('/manifest2', {method:'POST', body:JSON.stringify(manifest)}); log('DONE props ' + Object.keys(manifest).length); return Object.keys(manifest).length; };
+window.runAll = async () => { for (const j of jobs){ try{ await renderOne(...j); }catch(e){ log('ERR ' + j[1] + ' ' + e.message); } } await fetch('/manifest', {method:'POST', body:JSON.stringify(manifest)}); log('DONE ' + Object.keys(manifest).length); return Object.keys(manifest).length; };
+log('ready ' + jobs.length);
+</script></body></html>
