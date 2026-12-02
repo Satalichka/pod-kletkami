@@ -6,7 +6,7 @@ const browser = ro('window document navigator localStorage matchMedia getCompute
   'AudioContext PointerEvent Event HTMLElement');
 const node = ro('process console URL setTimeout clearTimeout');
 export default [
-  {ignores:['tools/history/**', 'tools/render/**']},
+  {ignores:['tools/render/**']},
   {
     files:['src/**/*.js'],
     languageOptions:{ecmaVersion:2023, sourceType:'module', globals:browser},

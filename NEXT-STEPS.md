@@ -52,7 +52,7 @@ git worktree add /tmp/pk-base HEAD && python3 tools/tests/visual.py /tmp/pk-base
 
 Сделано 2 декабря 2026: `main` и метка `v17` отправлены в `Satalichka/pod-kletkami` (приватный), `main` следит за `origin/main`. Дальше отправлять после каждого шага: `git push` (новые метки — `git push origin <метка>`).
 
-Осталось: удалить `tools/history/` (её заменяет git; `v17-patch.py` и `v16-before-fixes.html` доступны в истории по метке `v17`) — отдельным коммитом, с согласия автора.
+Папка `tools/history/` удалена: её заменяет git. Прежние файлы — в истории по метке `v17`: `git show v17:tools/history/v17-patch.py`, `git show v17:tools/history/v16-before-fixes.html`.
 
 ---
 
