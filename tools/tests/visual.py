@@ -10,7 +10,8 @@ For refactors that must not change the look (CSS cleanup, module moves, storage 
     CHROME=/usr/bin/google-chrome python3 tools/tests/visual.py OLD_DIR [NEW_DIR]
 
 Screens: the map and its popups (level, hard level, settings, calendar, gallery, shop, chest), boards (a level,
-a hard level, the daily picture), pause, loss, win and the first-level tutorial, at 375×812 and 1280×900.
+a hard level, the daily picture), pause, loss, win and the first-level tutorial, and buttons under the mouse
+(hovered, pressed, disabled), at 375×812 and 1280×900.
 Boards use fixed seeds, the clock shows 0:00, animations are off and reduced motion is on (no confetti, no brush).
 Both versions must have the same DOM: the style check compares element by element.
 Diff images and style diffs go to /tmp/pk-visual. Exit code 1 if anything differs.
@@ -52,18 +53,23 @@ SAVE = ("localStorage.clear(); localStorage.setItem('pk8-tut', 'true');"
         "localStorage.setItem('pk3-coins', '120'); localStorage.setItem('pk6-daily', JSON.stringify({'2026-12-01':3}));")
 # The first visit: the level 1 popup opens by itself; the tutorial board is started with a fixed seed.
 TUTORIAL = js(CLOSE + "__pk.startLevel(0, 1, [], 999); await sleep(900);")
+# Buttons under the mouse: (name, element, what the mouse does). Pressed = the button is held down.
+MOUSE = [('cta-hover', '#cta', 'hover'), ('cta-press', '#cta', 'press'), ('round-press', '#mapSettings', 'press'),
+         ('cell-hover', '#grid .cell:nth-child(5)', 'hover'), ('cta-disabled', '#cta', 'disabled')]
 FREEZE = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
 # The clock is the only thing on a board that depends on time.
 STILL = "if (__pk.G){ __pk.G.elapsed = 0; const t = document.querySelector('#timeHud span'); if (t) t.textContent = '0:00'; }"
-# Computed style of every element (and of its ::before/::after when they exist), keyed by its place in the DOM.
+# Computed style of every element (and of its ::before/::after when they exist), keyed by its place in the DOM:
+# its id if it has one, otherwise its parent's key and its position. Custom properties (--x) are left out: what they
+# change shows in the real properties that use them.
 STYLES = '''() => {
   const out = {}, gone = cs => cs.display === 'none' || cs.content === 'none' || cs.content === 'normal';
-  const take = cs => { const o = {}; for (let k = 0; k < cs.length; k++){ const p = cs[k]; o[p] = cs.getPropertyValue(p); } return o; };
+  const take = cs => { const o = {}; for (let k = 0; k < cs.length; k++){ const p = cs[k]; if (!p.startsWith('--')) o[p] = cs.getPropertyValue(p); } return o; };
   const walk = (el, path) => {
     out[path] = take(getComputedStyle(el));
     for (const ps of ['::before', '::after']){ const cs = getComputedStyle(el, ps); if (!gone(cs)) out[path + ps] = take(cs); }
     if (el.tagName.toLowerCase() === 'svg') return;   // icon internals: drawn by the icons, not by the stylesheet
-    [...el.children].forEach((c, i) => walk(c, `${path}>${c.tagName.toLowerCase()}${c.id ? '#' + c.id : ''}:${i}`));
+    [...el.children].forEach((c, i) => walk(c, c.id ? '#' + c.id : `${path}>${c.tagName.toLowerCase()}:${i}`));
   };
   walk(document.body, 'body'); return out; }'''
 
@@ -98,6 +104,18 @@ async def shots(browser, url, tag, vw, vh):
     page = await open_page("localStorage.clear();")
     await page.evaluate(TUTORIAL); await snap(page, tag, vw, 'tutorial', styles)
     await page.close()
+    page = await open_page(SAVE)
+    for name, sel, how in MOUSE:
+        if sel.startswith('#grid'): await page.evaluate(js("__pk.startLevel(0, 5, [], 12345); await sleep(300);"))
+        el = page.locator(sel)
+        if how == 'disabled': await el.evaluate('b => b.disabled = true')
+        else:
+            await el.hover()
+            if how == 'press': await page.mouse.down()
+        await page.wait_for_timeout(100); await snap(page, tag, vw, name, styles)
+        await page.mouse.move(1, vh - 1); await page.mouse.up()   # let go away from the button: no click
+        if how == 'disabled': await el.evaluate('b => b.disabled = false')
+    await page.close()
     return styles, errors
 
 def style_diff(a, b):
@@ -115,7 +133,7 @@ async def main():
     if not OLD: print(__doc__); sys.exit(2)
     OUT.mkdir(exist_ok=True)
     old, new = serve(OLD), serve(NEW); exe = os.environ.get('CHROME'); bad = 0
-    names = [s[0] for s in SCREENS] + ['tutorial']
+    names = [s[0] for s in SCREENS] + ['tutorial'] + [m[0] for m in MOUSE]
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else await p.chromium.launch()
         for vw, vh in [(375, 812), (1280, 900)]:
