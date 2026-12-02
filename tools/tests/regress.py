@@ -143,6 +143,14 @@ test('a save from a newer version is not overwritten')('''async () => { ''' + SL
   if (localStorage.getItem('pk-save') !== before) bad.push('overwritten: ' + localStorage.getItem('pk-save'));
   __pk.showMap(); return bad; }''')
 
+test('the font is our own and nothing is loaded from other sites')('''async () => {
+  await document.fonts.ready; const bad = [];
+  const face = [...document.fonts].find(f => f.family.replace(/"/g, '') === 'Fredoka');
+  if (!face || face.status !== 'loaded') bad.push('Fredoka is not loaded: ' + (face ? face.status : 'no @font-face'));
+  const away = performance.getEntriesByType('resource').map(e => e.name).filter(u => new URL(u).origin !== location.origin);
+  if (away.length) bad.push('loaded from other sites: ' + away.slice(0, 3).join(', '));
+  return bad; }''')
+
 # The map: built once, then only its nodes, pin and header are brought up to date.
 test('the map shows a win when you come back to it')('''async () => { ''' + SLEEP + '''
   __pk.startLevel(0, 1, []); await __pk.begin(24); __pk.win(); await sleep(100); __pk.showMap();
@@ -204,7 +212,6 @@ async def main():
             page = await browser.new_page(viewport={'width': vw, 'height': vh})
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
-            await page.route('**/*', lambda r: r.abort() if 'fonts.g' in r.request.url else r.continue_())
             await page.goto(url); await page.evaluate(FRESH); await page.reload(); await page.wait_for_timeout(400)
             for name, js in TESTS.items():
                 await page.evaluate(FRESH + PRE.get(name, '')); await page.reload(); await page.wait_for_timeout(300)

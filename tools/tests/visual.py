@@ -14,6 +14,8 @@ a hard level, the daily picture), pause, loss, win and the first-level tutorial,
 (hovered, pressed, disabled), at 375×812 and 1280×900.
 Boards use fixed seeds, the clock shows 0:00, animations are off and reduced motion is on (no confetti, no brush).
 Both versions must have the same DOM: the style check compares element by element.
+The font is src/fonts/ since the step after 9f275d4; versions up to 9f275d4 load it from Google Fonts and need the
+network to look the same.
 Diff images and style diffs go to /tmp/pk-visual. Exit code 1 if anything differs.
 """
 import asyncio, json, os, re, sys, pathlib, threading, functools, http.server
@@ -90,8 +92,8 @@ async def shots(browser, url, tag, vw, vh):
     async def open_page(save):
         page = await browser.new_page(viewport={'width': vw, 'height': vh}, reduced_motion='reduce')
         page.on('pageerror', lambda e: errors.append(str(e)))
-        await page.route('**/*', lambda r: r.abort() if 'fonts.g' in r.request.url else r.continue_())   # same fallback font on both sides
         await page.goto(url); await page.evaluate(save); await page.reload(); await page.wait_for_timeout(1500)
+        await page.evaluate('document.fonts.ready.then(() => 0)')
         await page.add_style_tag(content=FREEZE)
         return page
     page = await open_page(SAVE)
