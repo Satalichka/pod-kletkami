@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "serve": "python3 tools/serve.py 8766",
+    "serve:lan": "python3 tools/serve.py 8767 --lan",
     "test": "node --test tools/tests/engine.test.js",
     "test:browser": "python3 tools/tests/regress.py",
     "lint": "npx eslint@9 ."

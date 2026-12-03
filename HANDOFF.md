@@ -31,7 +31,7 @@
 | `src/levels.js` | Дизайн уровней без DOM: размеры, ярусы, кривая сложности, картина дня. |
 | `src/gen-worker.js` | Генерация поля в фоновом потоке (module worker). |
 | `src/app/*.js` | Страница по модулям, см. раздел 3. |
-| `package.json` | `npm test` (Node-тесты), `npm run test:browser`, `npm run serve`, `npm run lint`. Зависимостей нет. |
+| `package.json` | `npm test` (Node-тесты), `npm run test:browser`, `npm run serve`, `npm run serve:lan`, `npm run lint`. Зависимостей нет. |
 | `eslint.config.js` | Линт: необъявленные имена, запись в импорт, мёртвый код (`npx eslint@9 .`). |
 | `tools/tests/engine.test.js` | Node-тесты движка и уровней. |
 | `tools/tests/regress.py` | Браузерные регрессионные тесты через Playwright (сервер поднимается сам). |
@@ -40,7 +40,7 @@
 | `sprites/*.png`, `sprites/manifest*.json` | ~95 пререндеренных 3D-спрайтов для карты (деревья, кусты, камни, дома, реквизит; варианты `_autumn`, `_dusk`, `_night`). Размеры и якоря продублированы в константе `SPR` внутри игры. |
 | `ui/*.png` | CrispKit (мятная тема), 9-slice @2x: кнопки, окно, панели, пилюли, тумблеры, прогресс-бар, тултип. |
 | `lessons.md` | Выводы и правила дизайна (обязательно к прочтению). |
-| `tools/serve.py` | Локальный сервер для разработки без кеша (`npm run serve`, порт 8766). |
+| `tools/serve.py` | Локальный сервер для разработки без кеша (`npm run serve`, порт 8766, только этот компьютер). С `--lan` (`npm run serve:lan`, порт 8767) открывается с телефона в той же Wi-Fi сети, печатает адрес. Скрытые файлы (`.git`, `.claude`) не отдаёт. |
 | `tools/build-site.sh` | Копирует всё нужное для запуска (`index.html`, `src/`, `ui/`, `sprites/`) в одну папку: для публикации. |
 | `tools/render/render.html`, `server.py` | Пайплайн рендера 3D-спрайтов в браузере (three.js, GLTF → PNG + manifest). `server.py ROOT OUT PORT` раздаёт ROOT и сохраняет POST `/save`. Пути к моделям внутри render.html указывают на `/assets-src/...` (распакованные паки, сейчас не в проекте, см. ниже). |
 | `tools/render/crisp.html` | Вспомогательная страница для нарезки и просмотра CrispKit. |
@@ -57,6 +57,7 @@ python3 tools/tests/visual.py /tmp/pk-base      # сравнение 40 экра
 **Локальный запуск** (из корня проекта, сборка не нужна):
 ```bash
 python3 tools/serve.py          # порт 8766, без кеша: после правки перезагрузка берёт новые модули
+npm run serve:lan               # порт 8767 для телефона в той же Wi-Fi: адрес печатается при запуске
 ```
 Открыть `http://127.0.0.1:8766/` во встроенном браузере, viewport mobile 375×812 и desktop. Открыть `index.html` двойным щелчком нельзя: браузеры не грузят модули с `file://`.
 
