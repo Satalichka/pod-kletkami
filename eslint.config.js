@@ -3,7 +3,7 @@
 const ro = names => Object.fromEntries(names.split(' ').map(n => [n, 'readonly']));
 const browser = ro('window document navigator localStorage matchMedia getComputedStyle requestAnimationFrame cancelAnimationFrame ' +
   'setTimeout clearTimeout setInterval clearInterval addEventListener performance console Image Worker URL ResizeObserver ' +
-  'AudioContext PointerEvent Event HTMLElement');
+  'AudioContext PointerEvent Event HTMLElement URLSearchParams location');
 const node = ro('process console URL setTimeout clearTimeout');
 export default [
   {ignores:['tools/render/**']},
