@@ -31,6 +31,9 @@ export function openPopup({title, tier = 0, sub = '', html, primary, icons = [],
   if (!box.children.length) box.remove();
   m.dataset.closable = closable ? '1' : '';
   m.hidden = false;
+  // Too long for the band at 25 px: a smaller font, down to 16 px; past that it may wrap.
+  const t = p.querySelector('.ptitle b'), tp = t.parentElement, room = tp.clientWidth - parseFloat(getComputedStyle(tp).paddingLeft) * 2;
+  if (t.scrollWidth > room){ t.style.fontSize = Math.max(16, Math.floor(25 * room / t.scrollWidth)) + 'px'; if (t.scrollWidth > room) t.style.whiteSpace = 'normal'; }
   const c = p.querySelector('[data-close]'); if (c) c.addEventListener('click', () => { sClick(); closePopup(); });
   const bk = p.querySelector('[data-back]'); if (bk) bk.addEventListener('click', () => { sClick(); back(); });
   const f = p.querySelector('.pactions button:not(:disabled)'); if (f) f.focus({preventScroll:true});
