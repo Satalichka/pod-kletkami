@@ -91,7 +91,8 @@ async def main():
         names = await page.evaluate("async () => (await import('/tools/world/scenes.js')).MAP_SCENES.map(s => s.name)")
         names = [n for n in names if not only or n in only]
         for n in names:
-            await page.evaluate("async ([n, skip]) => { const S = (await import('/tools/world/scenes.js')).MAP_SCENES.find(s => s.name === n); return renderScene(S, {skip}); }", [n, skip])
+            await page.evaluate("""async ([n, skip]) => { const M = await import('/tools/world/scenes.js'), S = M.MAP_SCENES.find(s => s.name === n), Z = M.SIZE;
+              return renderScene(S, {skip, scale:n.startsWith('w_') ? Z.wide : Z.compact, kindScale:{person:Z.person, animal:Z.animal}}); }""", [n, skip])
             print('rendered', n)
         await b.close()
     data_f = ROOT / 'src/app/scene-data.js'

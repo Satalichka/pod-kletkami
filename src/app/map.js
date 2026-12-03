@@ -94,11 +94,9 @@ function placeScenes(occ, road, river, nodes, dist, items){
   const C = SCENE_CELL, placed = [], paths = [];
   const nodeY = g => nodes[Math.min(nodes.length, Math.max(1, g)) - 1].y;
   const loaded = k => IMG['scene_' + k] && IMG['scene_' + k].naturalWidth;
-  for (const R of REGIONS) for (const sp of R.scenes){
-    // on a wide map the fuller version, once its picture is here; some scenes exist only wide
-    const key = mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && loaded(sp.name + '_wide') ? sp.name + '_wide' : sp.name, m = SCN[key];
-    if (!m || (sp.minW && mapW < sp.minW)) continue;
-    const cells = sceneCells(key), bank = sp.at === 'bank';
+  // the best spot for one scene (m: its data, cells: its masks), or null
+  const findRoom = (sp, m, cells) => {
+    const bank = sp.at === 'bank';
     const fits = (X, Y) => {
       const B = cells.body, F = cells.foot;
       for (let i = 0; i < B.length; i += 2) if (occ.at(X + B[i], Y + B[i + 1]) & (ROAD_BIT | NODE_BIT | SCN_BIT | OUT_BIT)) return false;
@@ -109,23 +107,35 @@ function placeScenes(occ, road, river, nodes, dist, items){
       for (let i = 0; i < F.length; i += 2) if (occ.at(X + F[i], Y + F[i + 1]) & BANK_BIT) return false;
       return true;
     };
-    let best = null;
-    // its own levels first; on a narrow screen there may be no room there, then one level more on each side
-    for (let wide = 0; wide <= 1 && !best; wide++){
+    let best = null; const step = (mapW >= WIDE_MIN ? 3 : 2) * C;
+    // its own levels first; on a narrow screen there may be no room there, then one level more on each side, then two
+    for (let wide = 0; wide <= 2 && !best; wide++){
       const g0 = sp.levels[0] - wide, g1 = sp.levels[1] + wide, yTop = nodeY(g1) - 20, yBot = nodeY(g0) + 50, yMid = (nodeY(sp.levels[0]) + nodeY(sp.levels[1])) / 2;
       const near = road.filter(p => p.y > yTop - 400 && p.y < yBot + 400);   // only this stretch of road matters
       const tryAt = (X, Y) => { if (Y < yTop || Y > yBot || !fits(X, Y)) return;
         // a scene with a door wants it about 75 px from the road; a doorless one (nature) stands about 170 px away
         const d = m.door ? dist(near, X + m.door[0], Y + m.door[1], 400) : dist(near, X, Y, 400), score = Math.abs(d - (m.door ? 75 : 170)) + Math.abs(Y - yMid) * .25;
-        if (!best || score < best.score) best = {X, Y, score}; };
-      // every other cell first, then the cells around the best of those
-      for (let Y = Math.ceil(yTop / C) * C; Y <= yBot; Y += 2 * C){
+        if (!best || score < best.score) best = {X, Y, score};
+        top.push({X, Y, score}); };
+      // every other cell first (every third on a wide map), then the cells around the best few of those
+      const top = [];
+      for (let Y = Math.ceil(yTop / C) * C; Y <= yBot; Y += step){
         // on a wide screen look no farther than 300 px from the road: a scene is part of the street
         const rx = near.reduce((a, p) => Math.abs(p.y - Y) < Math.abs(a.y - Y) ? p : a, near[0]).x;
-        for (let X = Math.max(C, Math.ceil((rx - 300) / C) * C); X < Math.min(mapW, rx + 300); X += 2 * C) tryAt(X, Y);
+        for (let X = Math.max(C, Math.ceil((rx - 300) / C) * C); X < Math.min(mapW, rx + 300); X += step) tryAt(X, Y);
       }
-      if (best){ const {X, Y} = best; for (const dx of [-C, 0, C]) for (const dy of [-C, 0, C]) if (dx || dy) tryAt(X + dx, Y + dy); }
+      for (const {X, Y} of top.sort((a, b) => a.score - b.score).slice(0, 4)) for (let dx = -step + C; dx < step; dx += C) for (let dy = -step + C; dy < step; dy += C) if (dx || dy) tryAt(X + dx, Y + dy);
     }
+    return best;
+  };
+  for (const R of REGIONS) for (const sp of R.scenes){
+    // on a wide map the fuller version first, once its picture is here (some scenes exist only wide); if it finds no
+    // room, the compact one
+    if (sp.minW && mapW < sp.minW) continue;
+    const keys = [mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && loaded(sp.name + '_wide') && sp.name + '_wide', SCN[sp.name] && sp.name].filter(Boolean);
+    let best = null, key, m, cells;
+    for (const k of keys){ key = k; m = SCN[k]; cells = sceneCells(k); best = findRoom(sp, m, cells); if (best) break; }
+    if (!keys.length) continue;
     if (!best){ placed.push({name:sp.name, missed:true}); continue; }
     const {X, Y} = best, path = m.door && scenePath(occ, road, river, nodes, dist, X + m.door[0], Y + m.door[1]);
     const B = cells.body; for (let i = 0; i < B.length; i += 2) occ.mark(X + B[i] + C / 2, Y + B[i + 1] + C / 2, C * .6, C * .6, SCN_BIT);
@@ -137,15 +147,18 @@ function placeScenes(occ, road, river, nodes, dist, items){
 }
 // A soft curve from a door to the road's edge: joins the road away from the buttons, never over the river or another scene.
 function scenePath(occ, road, river, nodes, dist, sx, sy){
-  let p = null, pd = 1e9;
-  for (const q of road){ if (Math.abs(q.y - sy) > 160 || nodes.some(n => (n.x - q.x) ** 2 + (n.y - q.y) ** 2 < 44 * 44)) continue;
-    const d = (q.x - sx) ** 2 + (q.y - sy) ** 2; if (d < pd){ pd = d; p = q; } }
-  if (!p || Math.sqrt(pd) > (mapW >= WIDE_MIN ? 230 : 150)) return null;   // a wide map has room for longer paths
-  const L = Math.sqrt(pd) || 1, ex = p.x + (sx - p.x) / L * 20, ey = p.y + (sy - p.y) / L * 20;
-  const mx = (sx + ex) / 2 + (ey - sy) * .18, my = (sy + ey) / 2 - (ex - sx) * .18, pts = [];
-  for (let i = 0; i <= 24; i++){ const t = i / 24, u = 1 - t; pts.push({x:u * u * sx + 2 * u * t * mx + t * t * ex, y:u * u * sy + 2 * u * t * my + t * t * ey}); }
-  if (pts.some(q => dist(river, q.x, q.y, 60) < 40 || (occ.at(q.x, q.y) & SCN_BIT))) return null;
-  return pts;
+  const maxLen = mapW >= WIDE_MIN ? 230 : 170;   // a wide map has room for longer paths
+  const cand = road.filter(q => Math.abs(q.y - sy) < 170 && !nodes.some(n => (n.x - q.x) ** 2 + (n.y - q.y) ** 2 < 44 * 44))
+    .map(q => ({q, L:Math.hypot(q.x - sx, q.y - sy)})).filter(c => c.L <= maxLen).sort((a, b) => a.L - b.L);
+  // the nearest spot of the road the path reaches without the river or another scene in the way
+  const rv = river.filter(q => Math.abs(q.y - sy) < maxLen + 80);   // only the river near this door matters
+  for (const {q:p, L:L0} of cand.slice(0, 40)){
+    const L = L0 || 1, ex = p.x + (sx - p.x) / L * 20, ey = p.y + (sy - p.y) / L * 20;
+    const mx = (sx + ex) / 2 + (ey - sy) * .18, my = (sy + ey) / 2 - (ex - sx) * .18, pts = [];
+    for (let i = 0; i <= 24; i++){ const t = i / 24, u = 1 - t; pts.push({x:u * u * sx + 2 * u * t * mx + t * t * ex, y:u * u * sy + 2 * u * t * my + t * t * ey}); }
+    if (!pts.some(q => (occ.at(q.x, q.y) & SCN_BIT) || dist(rv, q.x, q.y, 60) < 40)) return pts;
+  }
+  return null;
 }
 export let SCENE = null;
 function buildScene(){
@@ -179,7 +192,8 @@ function buildScene(){
   const scenes = placeScenes(occ, road, river, nodes, dist, items);
   // trees and the rest keep off the scenes and their paths: their foot off both, a tree's crown off the scenes
   const isTaken = (x, y, rad) => taken.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2)
-    || occ.any(x - rad, y - rad * .7, x + rad, y + rad * .7, SCN_BIT | PATH_BIT) || (rad >= 20 && occ.any(x - rad * .8, y - 100, x + rad * .8, y, SCN_BIT));
+    || occ.any(x - rad, y - rad * .7, x + rad, y + rad * .7, SCN_BIT | PATH_BIT) || (rad >= 20 && occ.any(x - rad * .8, y - 120, x + rad * .8, y, SCN_BIT));
+  const TREE = 1.2;   // trees and bushes a bit larger than true scale, in step with the village scenes
   const add = (name, x, y, s, rad) => { items.push({name, x, y, s}); if (rad) taken.push({x, y, r:rad}); };
   const free = (x, y, roadPad, riverPad) => dist(road, x, y) > roadPad && dist(river, x, y) > riverPad;
   for (let g = 2; g <= NLEV; g += 3){
@@ -204,8 +218,8 @@ function buildScene(){
   for (let y = totalH - 30; y > 30; y -= 50 + r() * 22){
     for (const edge of [0, 1]){
       const x = edge ? W - 4 - r() * 44 * fit : 4 + r() * 44 * fit, S = SET[chapterPick(y, r)];
-      if (!free(x, y, 70, 52) || isTaken(x, y, 26)) continue;
-      add(pick(r, r() < .8 ? S.trees : S.bushes), x, y, .55 + r() * .22, 22);
+      if (!free(x, y, 76, 56) || isTaken(x, y, 30)) continue;
+      add(pick(r, r() < .8 ? S.trees : S.bushes), x, y, (.55 + r() * .22) * TREE, 26);
     }
   }
   for (let tries = 0, groves = 0; tries < 900 && groves < totalH / 230; tries++){
@@ -213,7 +227,7 @@ function buildScene(){
     if (!free(cx, cy, 120, 90) || isTaken(cx, cy, 60)) continue;
     groves++;
     const S = SET[chapterPick(cy, r)];
-    for (let k = 0; k < 3; k++){ const x = cx + (r() - .5) * 100, y = cy + (r() - .5) * 46; if (free(x, y, 64, 52) && !isTaken(x, y, 20)) add(pick(r, r() < .72 ? S.trees : S.bushes), x, y, .5 + r() * .22, 20); }
+    for (let k = 0; k < 3; k++){ const x = cx + (r() - .5) * 100, y = cy + (r() - .5) * 46; if (free(x, y, 70, 56) && !isTaken(x, y, 24)) add(pick(r, r() < .72 ? S.trees : S.bushes), x, y, (.5 + r() * .22) * TREE, 24); }
   }
   for (let i = 0; i < totalH / 55; i++){
     const x = r() * W, y = 40 + r() * (totalH - 80), S = SET[chapterPick(y, r)];

@@ -1,3 +1,6 @@
+// How big the scenes go on the map (build_scenes.py passes it to the studio): every compact scene ×compact, every wide
+// one ×wide, and people and animals in them bigger still, in place, so they read on a phone.
+export const SIZE = {compact:1.12, wide:1.35, person:1.5, animal:1.5};
 // Mini-scene library, stage 1 (medieval village). Rendered by studio.html; tools/world/build_scenes.py turns the
 // compact ones (MAP_SCENES) into map sprites. World unit = 1 CSS px of the phone map.
 // x → right on screen, z → down on screen (toward the viewer, foreshortened ×0.49). y = up.

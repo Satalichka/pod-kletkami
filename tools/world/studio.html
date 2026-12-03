@@ -183,9 +183,13 @@ function decal(d){
 // opts.skip: item kinds left out of this render (e.g. ['person', 'animal'] while those layers are not in the game yet).
 // Besides the PNG, the meta says where the scene stands on the ground: foot (a quad per item and decal, output px),
 // door and wet points projected the same way, so the map can find room for it.
+// opts.scale: the whole scene bigger (positions, sizes, decals, door); opts.kindScale: {person, animal} make those
+// bigger still, in place (characters larger than true scale read better on a phone).
 window.renderScene = async (sc, opts = {}) => {
-  const items = sc.items.filter(it => !(opts.skip || []).includes(it.kind));
-  const scene = new THREE.Scene(), PPU = sc.ppu || 2, root = new THREE.Group(); scene.add(root);
+  const K = opts.scale || 1, KS = opts.kindScale || {};
+  const items = sc.items.filter(it => !(opts.skip || []).includes(it.kind))
+    .map(it => KS[it.kind] ? {...it, h:it.h && it.h * KS[it.kind], w:it.w && it.w * KS[it.kind]} : it);
+  const scene = new THREE.Scene(), PPU = sc.ppu || 2, root = new THREE.Group(); scene.add(root); root.scale.setScalar(K);
   const parts = [];
   for (const d of (sc.decals || [])){ const g = decal(d); root.add(g); parts.push(g); }
   for (const it of items){ const o = await inst(it); root.add(o); parts.push(o); }
@@ -213,7 +217,7 @@ window.renderScene = async (sc, opts = {}) => {
   const px = v => { const q = v.clone().project(cam); return [+((q.x + 1) / 2 * W).toFixed(1), +((1 - q.y) / 2 * H).toFixed(1)]; };
   const foot = parts.map(o => { const b = new THREE.Box3().setFromObject(o, true);
     return [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].flatMap(([x, z]) => px(new THREE.Vector3(x, 0, z))); });
-  const pt = p => px(new THREE.Vector3(p[0], 0, p[1]));
+  const pt = p => px(new THREE.Vector3(p[0] * K, 0, p[1] * K));
   meta[sc.name] = {w:W, h:H, ax:+ax.toFixed(1), ay:+ay.toFixed(1), ppu:PPU, items:items.length, foot,
     door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt)};
   await fetch('/save', {method:'POST', body:JSON.stringify({name:sc.name, png})});
