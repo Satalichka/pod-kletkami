@@ -16,19 +16,30 @@ const FARM = n => ({src:`${A}farm/FBX/${n}.fbx`, matte:true, anim:{clip:'Idle', 
 const UNP = n => ({src:`${A}unp/FBX/${n}.fbx`, matte:true, ...(n === 'Wheat' ? {adj:WHEAT} : {})});
 const CH = n => `${A}adv/KayKit_Adventurers_2.0_FREE/Characters/gltf/${n}.glb`, AN = f => `${A}anim/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium/Rig_Medium_${f}.glb`;
 const AXE = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/axe_1handed.gltf`, STAFF = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/staff.gltf`;
-// villagers: KayKit Adventurers with the hero gear hidden and a work pose from KayKit Character Animations
-const P = {
-  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], anim:{file:AN('General'), clip:'Idle_A', t:.3}, h:22, ...o}),
-  womanWalk:(o = {}) => ({src:CH('Mage'), hide:['hat','cape'], anim:{file:AN('MovementBasic'), clip:'Walking_A', t:.3}, h:22, ...o}),
+// villagers: KayKit Adventurers with the hero gear hidden, a work pose from KayKit Character Animations and their
+// clothes recoloured to plain village colours (cloth: hue ranges of the hero's atlas → new hue, see studio.html)
+const BLUE = [195, 225], TEAL = [145, 185], PURPLE = [225, 265], MAGENTA = [315, 345], STEEL = [195, 215];
+const C = {
+  shepherd:[{from:BLUE, to:{h:95, s:.6}}],                                   // Ranger's blue scarf → olive green
+  merchant:[{from:BLUE, to:{h:2, s:1.1}}],                                   // → a red cape
+  farmer:  [{from:TEAL, to:{h:36, s:.6, l:1.7}}],                            // Rogue's green tunic → ochre
+  woman:   [{from:PURPLE, to:{h:355, s:2.2, l:1.35}}, {from:MAGENTA, to:{h:42, s:.9, l:1.4}}],   // rose dress, mustard apron
+  walker:  [{from:PURPLE, to:{h:212, s:2.2, l:1.45}}, {from:MAGENTA, to:{h:30, s:.5, l:1.7}}],   // blue dress, beige apron
+  miller:  [{from:STEEL, to:{h:40, s:.4, l:1.8}}],                           // Barbarian's grey-blue → floury beige
+  woodcut: [{from:STEEL, to:{h:4, s:2.4, l:1.1}}],                           // → a red shirt
+};
+export const P = {
+  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.woman, anim:{file:AN('General'), clip:'Idle_A', t:.3}, h:22, ...o}),
+  womanWalk:(o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.walker, anim:{file:AN('MovementBasic'), clip:'Walking_A', t:.3}, h:22, ...o}),
   man:     (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('General'), clip:'Idle_A', t:.2}, h:22, ...o}),
-  merchant:(o = {}) => ({src:CH('Ranger'), hide:['quiver'], anim:{file:AN('Tools'), clip:'Working_A', t:.3}, h:22, ...o}),
-  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], anim:{file:AN('Tools'), clip:'Digging', t:.35}, h:21, ...o}),
-  youth:   (o = {}) => ({src:CH('Rogue'), hide:['cape'], anim:{file:AN('Simulation'), clip:'Waving', t:.3}, h:20, ...o}),
-  sitter:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], anim:{file:AN('Simulation'), clip:'Sit_Chair_Idle', t:.4}, h:17, ...o}),
-  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], anim:{file:AN('Tools'), clip:'Holding_A', t:.5}, h:22, ...o}),
-  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], anim:{file:AN('Tools'), clip:'Chopping', t:.35}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
+  merchant:(o = {}) => ({src:CH('Ranger'), hide:['quiver'], cloth:C.merchant, anim:{file:AN('Tools'), clip:'Working_A', t:.3}, h:22, ...o}),
+  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Tools'), clip:'Digging', t:.35}, h:21, ...o}),
+  youth:   (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Waving', t:.3}, h:20, ...o}),
+  sitter:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Sit_Chair_Idle', t:.4}, h:17, ...o}),
+  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.miller, anim:{file:AN('Tools'), clip:'Holding_A', t:.5}, h:22, ...o}),
+  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.woodcut, anim:{file:AN('Tools'), clip:'Chopping', t:.35}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
   fisher:  (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Simulation'), clip:'Sit_Floor_Idle', t:.4}, attach:[{bone:'handslotr', proc:'rod'}], h:17, ...o}),
-  shepherd:(o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Tools'), clip:'Holding_B', t:.5}, attach:[{bone:'handslotr', src:STAFF}], h:22, ...o}),
+  shepherd:(o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], cloth:C.shepherd, anim:{file:AN('Tools'), clip:'Holding_B', t:.5}, attach:[{bone:'handslotr', src:STAFF}], h:22, ...o}),
   guard:   (o = {}) => ({src:CH('Knight'), anim:{file:AN('General'), clip:'Idle_A', t:.2}, h:22, ...o}),
 };
 for (const k in P){ const f = P[k]; P[k] = o => ({...f(o), kind:'person'}); }   // kinds: a render can leave people or animals out
@@ -95,7 +106,7 @@ export const SCENES = [
    {src:KF('fountain-round-detail'), w:40, x:0, z:20, adj:{s:.7, l:1.1}},
    {src:KF('stall-red'), h:28, x:-66, z:40, rotY:20}, {src:KF('stall-green'), h:28, x:72, z:30, rotY:-20},
    {src:HP('crate_long_A'), h:6, x:-46, z:60}, {src:HP('barrel'), h:10, x:-92, z:54}, {src:HP('crate_A_small'), h:8, x:96, z:50},
-   P.merchant({x:-60, z:62, rotY:-10}), P.womanWalk({x:30, z:62, rotY:-60}), P.guard({x:-10, z:-22, rotY:0}), P.sitter({x:22, z:4, rotY:-30}),
+   P.merchant({x:-60, z:62, rotY:-10}), P.womanWalk({x:30, z:62, rotY:-60}),   // the square is the one scene with two people
    {src:KF('lantern'), h:26, x:-28, z:-8}, {src:KF('lantern'), h:26, x:36, z:-10},
  ], decals:[{type:'pad', x:0, z:16, w:220, d:110, color:0xE3CFA0, r:30, th:.5}]},
  {name:'sc_lumber_a', title:'Лесная мастерская', items:[
@@ -149,7 +160,7 @@ export const MAP_SCENES = [
  {name:'m_square', door:[-20, 6], items:[
    {src:HB('red', 'tavern'), h:84, x:-20, z:-24}, {src:KF('fountain-round-detail'), w:32, x:36, z:30, adj:{s:.7, l:1.1}},
    {src:KF('stall-red'), h:26, x:-56, z:38, rotY:20}, {src:HP('crate_long_A'), h:6, x:-36, z:56}, {src:HP('barrel'), h:10, x:58, z:-2},
-   P.merchant({x:-50, z:56, rotY:-10}), P.womanWalk({x:30, z:62, rotY:-60}), P.sitter({x:56, z:34, rotY:-40}), {src:KF('lantern'), h:24, x:14, z:2}],
+   P.merchant({x:-50, z:56, rotY:-10}), {src:KF('lantern'), h:24, x:14, z:2}],
    decals:[{type:'pad', x:-2, z:30, w:150, d:84, color:0xE3CFA0, r:26, th:.5}]},
  {name:'m_yard_a', door:[2, 20], items:[
    {src:HB('red', 'home_A'), h:76, x:0, z:0}, {src:HB('blue', 'well'), h:28, x:50, z:-6},

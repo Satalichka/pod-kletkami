@@ -113,6 +113,19 @@ async function texFor(it){
   cx.putImageData(D, 0, 0); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = texCache[it.tex].flipY;
   return (texCache[key] = t);
 }
+// Clothes recolouring for models with their own texture (KayKit heroes → villagers): it.cloth = [{from:[h0, h1], to:{h, s, l}}]
+// with hues in degrees. Only pixels whose hue falls in [h0, h1] and that are not grey change: their hue becomes to.h,
+// saturation and lightness are multiplied by to.s and to.l. Skin, hair and the greys of the atlas keep their colour.
+const clothCache = new Map();
+function recloth(orig, cloth){
+  const key = orig.uuid + JSON.stringify(cloth); if (clothCache.has(key)) return clothCache.get(key);
+  const img = orig.image, cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+  const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0); const D = cx.getImageData(0, 0, cv.width, cv.height), a = D.data;
+  for (let i = 0; i < a.length; i += 4){ const [h, s, l] = rgb2hsl(a[i] / 255, a[i + 1] / 255, a[i + 2] / 255); if (s < .18) continue;
+    const deg = h * 360, r = cloth.find(c => c.from[0] <= c.from[1] ? deg >= c.from[0] && deg <= c.from[1] : deg >= c.from[0] || deg <= c.from[1]); if (!r) continue;
+    const c = hsl2rgb(r.to.h / 360, Math.min(1, s * (r.to.s ?? 1)), Math.min(.95, l * (r.to.l ?? 1))); a[i] = c[0] * 255; a[i + 1] = c[1] * 255; a[i + 2] = c[2] * 255; }
+  cx.putImageData(D, 0, 0); const t = orig.clone(); t.source = new THREE.Source(cv); t.needsUpdate = true; clothCache.set(key, t); return t;   // own source: a clone shares the pixels
+}
 async function inst(it){
   const map = it.tex ? await texFor(it) : null;
   if (!modelCache[it.src]) modelCache[it.src] = await loadAny(it.src);
@@ -124,7 +137,8 @@ async function inst(it){
     else o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
     (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.transparent && !m.alphaTest) m.alphaTest = .4;
       if (it.adj && m.color && !it.tex){ const h = {}; m.color.getHSL(h); m.color.setHSL((h.h + (it.adj.h || 0) + 1) % 1, Math.min(1, h.s * (it.adj.s || 1)), Math.min(.95, h.l * (it.adj.l || 1))); }
-      if (it.mul && m.color) m.color.multiplyScalar(it.mul); });
+      if (it.mul && m.color) m.color.multiplyScalar(it.mul);
+      if (it.cloth && m.map) m.map = recloth(m.map, it.cloth); });
     o.castShadow = true; o.receiveShadow = true;
     if (it.hide && it.hide.some(h => o.name.toLowerCase().includes(h))) o.visible = false; });
   for (const a of (it.attach || [])){ let bone = null; obj.traverse(o => { if (o.name === a.bone) bone = o; }); if (!bone) continue;
