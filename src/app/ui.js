@@ -72,8 +72,13 @@ export function streakHTML(fresh = -1){
   const steps = STREAK_STEPS.map((n, k) => `<span class="sstep${save.streak >= n ? ' on' : ''}${k === fresh ? ' new' : ''}">${boostIcon(BOOSTERS[k].id)}</span>`).join('<i></i>');
   return `<div class="streak${save.streak ? ' hot' : ''}" aria-label="Победы подряд: ${save.streak}">${I.flame}${save.streak ? `<b>${save.streak}</b>` : ''}<span class="ssteps">${steps}</span></div>`;
 }
-// Red and dark-red versions of the kit window for hard levels: recolour the mint pixels once, keep the whites.
-export function tintWindow(hue, satMul, lightMul, cssVar){
+/* Red and dark-red windows and buttons for popups of hard levels: the kit images with the mint pixels recoloured,
+   made once on a canvas. Near-white pixels (the light plate of the window, highlights) keep their colour. */
+const TIERS_KIT = ['window', 'button_medium_normal', 'button_medium_hover', 'button_medium_pressed', 'button_round_normal', 'button_round_pressed'];
+export function tintKit(){
+  for (const [tier, hue, satMul, lightMul] of [['hard', 354, 1.35, .98], ['vhard', 346, 1.4, .72]]) for (const name of TIERS_KIT) tintImage(name, hue, satMul, lightMul, `--${name}-${tier}`);
+}
+function tintImage(name, hue, satMul, lightMul, cssVar){
   const im = new Image();
   im.onload = () => {
     const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
@@ -83,7 +88,7 @@ export function tintWindow(hue, satMul, lightMul, cssVar){
       if (!a[i + 3]) continue;
       const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
       const s = mx === mn ? 0 : (l > .5 ? (mx - mn) / (2 - mx - mn) : (mx - mn) / (mx + mn));
-      if (s < .12) continue;
+      if (s < .12 || l > .9) continue;
       const S = Math.min(1, s * satMul), L = Math.min(1, l * lightMul), q = L < .5 ? L * (1 + S) : L + S - L * S, p = 2 * L - q, h = hue / 360;
       const f = t => { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1/6 ? p + (q - p) * 6 * t : t < 1/2 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
       a[i] = f(h + 1/3) * 255; a[i + 1] = f(h) * 255; a[i + 2] = f(h - 1/3) * 255;
@@ -91,5 +96,5 @@ export function tintWindow(hue, satMul, lightMul, cssVar){
     x.putImageData(d, 0, 0);
     document.documentElement.style.setProperty(cssVar, `url(${c.toDataURL()})`);
   };
-  im.src = 'ui/window.png';
+  im.src = `ui/${name}.png`;
 }

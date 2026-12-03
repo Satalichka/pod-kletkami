@@ -4,7 +4,7 @@ import {albumClaimable, openChest, openLevel} from './screens.js';
 import {CHAPTERS, levelArt, paintArt} from './art.js';
 import {CHEST_SIZE, LEVELS, TIER_NAMES, gnum, levelCfg, todayKey} from './config.js';
 import {chestFill, chestReady, dailyOpen, frontier, isDone, key, levelOpen, save, starsOf} from './save.js';
-import {closePopup, tintWindow} from './ui.js';
+import {closePopup, tintKit} from './ui.js';
 import {endSession, later} from './session.js';
 import {G, hideNudge, tutPlace} from './game.js';
 import {I} from './icons.js';
@@ -194,8 +194,7 @@ function paintChunk(ctx, W, top, h){
   }
   ctx.restore();
 }
-tintWindow(354, 1.35, .98, '--win-hard');
-tintWindow(346, 1.4, .72, '--win-vhard');
+tintKit();
 export function renderChest(){
   const b = $('#chestBtn'), f = chestFill();
   b.innerHTML = `${I.star}<span class="cbar"><i style="width:${f / CHEST_SIZE * 100}%"></i></span><span>${f}/${CHEST_SIZE}</span>${I.chest.replace('<svg', '<svg class="ch"')}`;
