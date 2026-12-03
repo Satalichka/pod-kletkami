@@ -312,7 +312,10 @@ function spotlight(i, ded){
     // One plain line whatever the proof (author, 3 Dec): the player paid for an open cell, not a lesson; the gold frames show the proof.
     say('Здесь чисто — открываю', true);
     later(reduceMotion ? 0 : 1600, () => { marks.forEach(m => m.remove()); say('', true); spot.style.transition = 'opacity .3s'; spot.style.opacity = '0'; setTimeout(() => spot.remove(), 320);
-      hinting = false; if (!G.over && G.st[i] === HIDDEN){ showOpened(floodReveal(i)); after(); } });
+      hinting = false;
+      // The engine reads player flags as unknown, so the safe cell may carry a wrong flag: take it off and open (author, 3 Dec).
+      if (!G.over && G.st[i] === FLAG && !G.mine[i]){ G.st[i] = HIDDEN; renderCell(i); }
+      if (!G.over && G.st[i] === HIDDEN){ showOpened(floodReveal(i)); after(); } });
   };
   const step = now => { if (s !== session){ spot.remove(); return; } const k = dur ? Math.min(1, (now - t0) / dur) : 1; draw(k); if (k < 1) requestAnimationFrame(step); else land(); };
   requestAnimationFrame(step);

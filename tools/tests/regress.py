@@ -38,6 +38,19 @@ test('a hint in flight does not touch the next board')('''async () => { ''' + SL
   if (__pk.hinting) bad.push('input still blocked by the old hint');
   return bad; }''')
 
+test('a hint on a wrongly flagged safe cell takes the flag off and opens it')('''async () => { ''' + SLEEP + '''
+  __pk.startLevel(0, 5, [], 4242); await sleep(50);
+  const cell = document.querySelectorAll('#grid .cell')[40], o = {bubbles:true, button:0, pointerType:'mouse', isPrimary:true};
+  cell.dispatchEvent(new PointerEvent('pointerdown', o)); cell.dispatchEvent(new PointerEvent('pointerup', o)); await sleep(800);
+  const G = __pk.G, flagged = [];
+  for (let i = 0; i < G.N; i++) if (G.st[i] === 0 && !G.mine[i]){ G.st[i] = 2; flagged.push(i); }
+  __pk.useHint(); await sleep(3000);
+  const opened = flagged.filter(i => G.st[i] === 1), bad = [];
+  if (G.hintsUsed !== 1) bad.push(`hints used ${G.hintsUsed}`);
+  if (!opened.length) bad.push('the hinted cell kept its wrong flag and stayed closed');
+  if (__pk.hinting) bad.push('input still blocked');
+  return bad; }''')
+
 test('a win in progress does not pop up over the next board')('''async () => { ''' + SLEEP + '''
   __pk.startLevel(0, 6, []); await __pk.begin(45); __pk.win(); await sleep(400);
   __pk.startLevel(0, 6, []); await sleep(4500);
