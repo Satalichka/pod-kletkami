@@ -137,7 +137,9 @@ async def main():
     old, new = serve(OLD), serve(NEW); exe = os.environ.get('CHROME'); bad = 0
     names = [s[0] for s in SCREENS] + ['tutorial'] + [m[0] for m in MOUSE]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else await p.chromium.launch()
+        # Partial raster lets the same page come out a few pixels different between loads (antialiasing at node edges).
+        args = ['--disable-partial-raster']
+        browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox', *args]) if exe else await p.chromium.launch(args=args)
         for vw, vh in [(375, 812), (1280, 900)]:
             (s1, e1), (s2, e2) = await shots(browser, old, 'old', vw, vh), await shots(browser, new, 'new', vw, vh)
             for name in names:
