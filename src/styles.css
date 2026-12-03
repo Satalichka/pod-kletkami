@@ -93,7 +93,8 @@ button.dwell:active{transform:translateY(1px)}
 .well.big svg{width:34px;height:34px}
 .badge{position:absolute;z-index:2;right:-4px;top:-4px;min-width:26px;height:26px;padding:0 7px;border-radius:999px;display:grid;place-items:center;background:var(--red);box-shadow:0 0 0 3px #fff;font:700 15px var(--f);line-height:1;color:#fff}
 .badge.buy{width:28px;min-width:28px;height:28px;padding:0;background:url(../ui/badge_circle.png) center/100% 100% no-repeat;box-shadow:none}
-.badge.buy svg{width:14px;height:14px;margin-top:-2px}
+/* .btn.round in front: the plus must win over .btn.round.lg svg (the bulb's 44 px) */
+.btn.round .badge.buy svg{width:14px;height:14px;margin-top:-2px}
 .chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px 2px 4px;border-radius:999px;background:#fff;box-shadow:0 1px 0 rgba(46,36,72,.15);font:600 14px var(--f);color:var(--ink)}
 .chip svg{width:18px;height:18px}
 

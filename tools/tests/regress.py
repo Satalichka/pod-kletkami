@@ -51,6 +51,15 @@ test('a hint on a wrongly flagged safe cell takes the flag off and opens it')(''
   if (__pk.hinting) bad.push('input still blocked');
   return bad; }''')
 
+test('with no hints left the bulb shows a small plus to buy more')('''async () => { ''' + SLEEP + '''
+  __pk.startLevel(2, 1, []); await sleep(300);
+  const b = document.querySelector('#hintN'), svg = b.querySelector('svg'), bad = [];
+  if (!b.classList.contains('buy') || !svg) return ['no plus badge with 0 hints'];
+  const r = svg.getBoundingClientRect(), br = b.getBoundingClientRect();
+  if (r.width > 16 || r.height > 16) bad.push(`plus is ${r.width}x${r.height} px, should be 14`);
+  if (br.width > 30 || br.height > 30) bad.push(`badge is ${br.width}x${br.height} px, should be 28`);
+  return bad; }''')
+
 test('a win in progress does not pop up over the next board')('''async () => { ''' + SLEEP + '''
   __pk.startLevel(0, 6, []); await __pk.begin(45); __pk.win(); await sleep(400);
   __pk.startLevel(0, 6, []); await sleep(4500);
@@ -119,6 +128,7 @@ OLD_SAVE = ("localStorage.setItem('pk3-progress', JSON.stringify({'0-1':3, '0-2'
             "localStorage.setItem('pk7-albums', JSON.stringify({'0-all':1})); localStorage.setItem('pk3-sound', 'false');"
             "localStorage.setItem('pk8-music', 'false'); localStorage.setItem('pk3-unlock', 'true'); localStorage.setItem('pk3-assist', 'true');")
 PRE['old keys are moved into pk-save'] = OLD_SAVE
+PRE['with no hints left the bulb shows a small plus to buy more'] = "localStorage.setItem('pk3-scan', '0');"
 test('old keys are moved into pk-save')('''async () => { ''' + SAVED + '''
   const s = saved(), bad = [];
   const want = {v:1, progress:{'0-1':3, '0-2':1}, coins:77, hints:4, chests:0, streak:2, daily:{'2026-12-01':2}, cups:{'2026-11':1},
