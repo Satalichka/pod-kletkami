@@ -10,7 +10,9 @@ const SNM = n => `${A}snm/glTF/${n}.gltf`, FP = n => `${A}fpm/Exports/glTF/${n}.
 // haystacks go golden like the KayKit roofs, wood goes lighter and warmer; Ultimate Nature wheat is near black without it
 const HAY = {h:.01, s:1.5, l:1.3}, WOOD = {s:1.35, l:1.2}, WHEAT = {h:.01, s:1.7, l:2};
 const CPM = n => ({src:`${A}mprops/Fbx/${n}.fbx`, tex:`${A}mprops/tex.png`, adj:n.startsWith('Haystack') ? HAY : WOOD}), CPS = n => ({src:`${A}shrubs/fbx/_${n}.fbx`, tex:`${A}shrubs/texture/Ekfs_bush_map.png`});
-const FARM = n => ({src:`${A}farm/FBX/${n}.fbx`, matte:true, anim:{clip:'Idle', t:.1}, kind:'animal'}), WILD = n => ({src:`${A}wild/fbx/unity/${n}.fbx`, tex:`${A}wild/texture/wild_animals_map.png`, kind:'animal'});
+// Quaternius farm animals are dark next to KayKit: a small lift, the near-black horse a strong one (chestnut)
+const FARM_ADJ = {s:1.2, l:1.12}, HORSE_ADJ = {h:.02, s:1.6, l:2.6};
+const FARM = n => ({src:`${A}farm/FBX/${n}.fbx`, matte:true, anim:{clip:'Idle', t:.1}, adj:n === 'Horse' ? HORSE_ADJ : FARM_ADJ, kind:'animal'}), WILD = n => ({src:`${A}wild/fbx/unity/${n}.fbx`, tex:`${A}wild/texture/wild_animals_map.png`, kind:'animal'});
 const UNP = n => ({src:`${A}unp/FBX/${n}.fbx`, matte:true, ...(n === 'Wheat' ? {adj:WHEAT} : {})});
 const CH = n => `${A}adv/KayKit_Adventurers_2.0_FREE/Characters/gltf/${n}.glb`, AN = f => `${A}anim/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium/Rig_Medium_${f}.glb`;
 const AXE = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/axe_1handed.gltf`, STAFF = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/staff.gltf`;
@@ -68,7 +70,7 @@ export const SCENES = [
    ...wheat(-134, -2, 84, 62, 16),
    ...fence(-142, -12, -142, 66, KF('fence')), ...fence(-142, 66, -46, 66, KF('fence')),
    {src:HP('sack'), h:9, x:56, z:40}, {src:HP('sack'), h:9, x:66, z:46}, {src:HP('sack'), h:8, x:60, z:30},
-   {src:KF('cart'), w:30, h:undefined, x:92, z:28, rotY:-30}, {src:HP('barrel'), h:11, x:82, z:50},
+   {src:KF('cart'), w:30, h:undefined, x:92, z:28, rotY:-30}, {...FARM('Horse'), h:20, x:122, z:8, rotY:-30}, {src:HP('barrel'), h:11, x:82, z:50},
    P.miller({x:34, z:52, rotY:-20}),
    {src:FO('Bush_2_A'), h:16, x:-30, z:72},
  ], decals:[{type:'soil', x:-94, z:28, w:96, d:72, color:0xC89A52, r:8}, {type:'path', pts:[[22, 22], [30, 60], [46, 100]], w:12, ...PATH}]},

@@ -1,6 +1,6 @@
 """Renders the map's mini-scenes (MAP_SCENES in tools/world/scenes.js) and puts them into the game.
 
-    python3 tools/world/build_scenes.py                    # all scenes, without people and animals
+    python3 tools/world/build_scenes.py                    # all scenes, without people (iteration 4 adds them)
     python3 tools/world/build_scenes.py --with person      # people in (kinds: person, animal)
     python3 tools/world/build_scenes.py m_mill w_mill      # only these (m_ compact, w_ wide)
 
@@ -20,12 +20,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CELL = 6          # CSS px: must match SCENE_CELL in src/app/map.js
 PORT = 8797
 KINDS = ['person', 'animal']
+DEFAULT_ON = ['animal']   # kinds already in the game; the rest only with --with
 
 args = sys.argv[1:]
 with_kinds = []
 if '--with' in args:
     i = args.index('--with'); with_kinds = args[i + 1].split(','); del args[i:i + 2]
-skip = [k for k in KINDS if k not in with_kinds]
+skip = [k for k in KINDS if k not in with_kinds and k not in DEFAULT_ON]
 only = args
 
 def hull(pts):
