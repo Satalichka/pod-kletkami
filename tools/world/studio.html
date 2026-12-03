@@ -1,0 +1,194 @@
+<!doctype html><html><head><meta charset="utf-8"><title>studio</title>
+<style>body{margin:0;background:#888;font:12px sans-serif}#log{white-space:pre;padding:8px}#sheet{display:flex;flex-wrap:wrap;gap:4px;padding:8px;background:#9CCB8E}#sheet img{max-height:120px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body><div id="sheet"></div><div id="log"></div>
+<script type="module">
+/* Same camera, light and ground shadow as tools/render/render.html, for any gltf/glb/fbx/obj,
+   with optional texture override, animation pose and rotation. */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+const R = 640;
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
+renderer.setSize(R, R); renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setClearColor(0, 0);
+const log = m => { document.getElementById('log').textContent += m + '\n'; };
+const texCache = {};
+const tex = p => { if (!texCache[p]){ const t = new THREE.TextureLoader().load(p); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; texCache[p] = t; } return texCache[p]; };
+const gltfL = new GLTFLoader(), fbxL = new FBXLoader();
+async function loadAny(src){
+  const ext = src.split('.').pop().toLowerCase();
+  if (ext === 'gltf' || ext === 'glb'){ const g = await gltfL.loadAsync(src); return {obj:g.scene, clips:g.animations}; }
+  if (ext === 'fbx'){ const o = await fbxL.loadAsync(src); return {obj:o, clips:o.animations || []}; }
+  if (ext === 'obj'){ const mtl = await new MTLLoader().loadAsync(src.replace(/\.obj$/i, '.mtl')).catch(() => null); const l = new OBJLoader(); if (mtl){ mtl.preload(); l.setMaterials(mtl); } return {obj:await l.loadAsync(src), clips:[]}; }
+  throw new Error('ext ' + ext);
+}
+const animCache = {};
+async function clipsOf(file){ if (!animCache[file]) animCache[file] = (await loadAny(file)).clips; return animCache[file]; }
+window.listClips = async file => (await loadAny(file)).clips.map(c => c.name + ':' + c.duration.toFixed(2));
+const meta = {};
+async function renderOne(j){
+  if (j.tex && !texCache[j.tex]){ const t = await new THREE.TextureLoader().loadAsync(j.tex); t.colorSpace = THREE.SRGBColorSpace; texCache[j.tex] = t; }
+  const {obj:o0, clips} = await loadAny(j.src);
+  const obj = j.anim || clips.length ? SkeletonUtils.clone(o0) : o0;
+  const scene = new THREE.Scene();
+  obj.traverse(o => { if (o.isMesh){
+    if (j.tex || j.matte){ const conv = m => new THREE.MeshStandardMaterial({map: j.tex ? tex(j.tex) : m.map, color: j.tex ? 0xffffff : (m.color || new THREE.Color(1,1,1)), roughness:1, metalness:0, flatShading: !!m.flatShading, side: THREE.DoubleSide, vertexColors: j.tex ? false : !!m.vertexColors});
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material); }
+    const ms2 = Array.isArray(o.material) ? o.material : [o.material];
+    ms2.forEach(m => { if (!m) return;
+      if (m.map) m.map.anisotropy = 8; if (m.transparent && !m.alphaTest) m.alphaTest = .4; if (j.flat === false) m.flatShading = false; m.needsUpdate = true; });
+    if (j.hide && j.hide.some(h => o.name.toLowerCase().includes(h))) o.visible = false; } });
+  for (const a of (j.attach || [])){ let bone = null; obj.traverse(o => { if (o.name === a.bone) bone = o; });
+    if (!bone){ log('no bone ' + a.bone); continue; }
+    let part;
+    if (a.proc === 'rod'){ part = new THREE.Group(); const m = new THREE.MeshStandardMaterial({color:0x8a5a33, roughness:1});
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.012, .02, 1.5, 6), m); pole.position.y = .75; part.add(pole);
+      const line = new THREE.Mesh(new THREE.CylinderGeometry(.004, .004, 1.1, 4), new THREE.MeshBasicMaterial({color:0xf4f4f4})); line.position.set(0, 1.5, 0); line.rotation.z = 2.4; line.position.x = .42; line.position.y = 1.1; part.add(line); }
+    else { part = (await loadAny(a.src)).obj; }
+    if (a.rot) part.rotation.set(...a.rot.map(v => v * Math.PI / 180)); if (a.pos) part.position.set(...a.pos); if (a.scale) part.scale.setScalar(a.scale);
+    bone.add(part); }
+  const holder = new THREE.Group(); holder.add(obj); holder.rotation.y = (j.rotY || 0) * Math.PI / 180; scene.add(holder);
+  let mixer = null;
+  if (j.anim){
+    const all = j.anim.file ? await clipsOf(j.anim.file) : clips;
+    const clip = all.find(c => c.name === j.anim.clip) || all.find(c => c.name.toLowerCase().includes(j.anim.clip.toLowerCase()));
+    if (clip){ mixer = new THREE.AnimationMixer(obj); mixer.clipAction(clip).play(); mixer.setTime((j.anim.t || 0) * clip.duration); } else log('no clip ' + j.anim.clip + ' in ' + all.map(c=>c.name).join(','));
+  }
+  scene.updateMatrixWorld(true);
+  if (mixer) { obj.traverse(o => { if (o.isSkinnedMesh) o.skeleton.update(); }); }
+  const box = new THREE.Box3().setFromObject(holder, true), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  holder.position.set(-c.x, -box.min.y, -c.z);
+  scene.add(new THREE.HemisphereLight(0xfffbe8, 0x6f6658, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff2da, 2.4); sun.position.set(-4, 7, 5); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xdce8ff, .6); fill.position.set(5, 2, 3); scene.add(fill);
+  const cam = new THREE.PerspectiveCamera(22, 1, .01, 100000);
+  const dir = new THREE.Vector3(.45, .62, 1).normalize(), maxDim = Math.max(size.x, size.y, size.z);
+  const dist = maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(11))) * 1.15, target = new THREE.Vector3(0, size.y * .5, 0);
+  cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target); cam.near = dist / 100; cam.far = dist * 10; cam.updateProjectionMatrix();
+  renderer.render(scene, cam);
+  const base = new THREE.Vector3(0, 0, 0).project(cam), bx = (base.x + 1) / 2 * R, by = (1 - base.y) / 2 * R;
+  const top = new THREE.Vector3(0, size.y, 0).project(cam), pxH = Math.abs((1 - top.y) / 2 * R - by);
+  const foot = new THREE.Vector3(size.x / 2, 0, 0).project(cam), footR = Math.max(12, Math.abs((foot.x + 1) / 2 * R - bx));
+  const comp = document.createElement('canvas'); comp.width = comp.height = R; const cx = comp.getContext('2d');
+  if (j.shadow !== false){ const g = cx.createRadialGradient(bx, by, 0, bx, by, footR * 1.15); g.addColorStop(0, 'rgba(20,14,40,.34)'); g.addColorStop(1, 'rgba(20,14,40,0)');
+    cx.save(); cx.translate(bx, by); cx.scale(1, .42); cx.translate(-bx, -by); cx.fillStyle = g; cx.beginPath(); cx.arc(bx, by, footR * 1.15, 0, 7); cx.fill(); cx.restore(); }
+  cx.drawImage(renderer.domElement, 0, 0);
+  const d = cx.getImageData(0, 0, R, R).data; let x0 = R, y0 = R, x1 = 0, y1 = 0;
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) if (d[(y * R + x) * 4 + 3] > 6){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < x0) throw new Error('empty render');
+  x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(R - 1, x1 + 2); y1 = Math.min(R - 1, y1 + 2);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, (j.max || 256) / Math.max(w, h)), ow = Math.round(w * k), oh = Math.round(h * k);
+  const out = document.createElement('canvas'); out.width = ow; out.height = oh; const octx = out.getContext('2d'); octx.imageSmoothingQuality = 'high';
+  octx.drawImage(comp, x0, y0, w, h, 0, 0, ow, oh);
+  const png = out.toDataURL('image/png');
+  let tris = 0; obj.traverse(o => { if (o.isMesh && o.geometry){ const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+  meta[j.name] = {w:ow, h:oh, ax:+((bx - x0) * k).toFixed(1), ay:+((by - y0) * k).toFixed(1), size:[+size.x.toFixed(3), +size.y.toFixed(3), +size.z.toFixed(3)], pxPerUnitH:+(pxH * k / size.y).toFixed(3), tris:Math.round(tris), clips:clips.map(c => c.name), skinned:(() => { let s = false; obj.traverse(o => { if (o.isSkinnedMesh) s = true; }); return s; })(), src:j.src};
+  await fetch('/save', {method:'POST', body:JSON.stringify({name:j.name, png})});
+  const im = new Image(); im.src = png; im.title = j.name; document.getElementById('sheet').appendChild(im);
+}
+window.run = async (jobs, metaFile) => { let ok = 0, errs = [];
+  for (const j of jobs){ try { await renderOne(j); ok++; } catch(e){ errs.push(j.name + ': ' + e.message); log('ERR ' + j.name + ' ' + e.message); } }
+  await fetch('/meta', {method:'POST', body:JSON.stringify({file:metaFile || 'meta', data:meta})}); return {ok, errs}; };
+
+/* ---------- Scene composer: many models in one 3D set, one shared orthographic camera at the map's angle.
+   World unit = 1 CSS px of the phone map; PPU = output pixels per unit (2 = retina). ---------- */
+const modelCache = {};
+async function inst(it){
+  if (!modelCache[it.src]) modelCache[it.src] = await loadAny(it.src);
+  const {obj:o0, clips} = modelCache[it.src];
+  const obj = SkeletonUtils.clone(o0);
+  obj.traverse(o => { if (!o.isMesh) return;
+    if (it.tex || it.matte){ const conv = m => new THREE.MeshStandardMaterial({map: it.tex ? texCache[it.tex] : m.map, color: it.tex ? 0xffffff : (m.color || new THREE.Color(1,1,1)).clone(), roughness:1, metalness:0, flatShading: !!m.flatShading, side: THREE.DoubleSide, vertexColors: it.tex ? false : !!m.vertexColors});
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material); }
+    else o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.transparent && !m.alphaTest) m.alphaTest = .4;
+      if (it.adj && m.color){ const h = {}; m.color.getHSL(h); m.color.setHSL((h.h + (it.adj.h || 0) + 1) % 1, Math.min(1, h.s * (it.adj.s || 1)), Math.min(.95, h.l * (it.adj.l || 1))); }
+      if (it.mul && m.color) m.color.multiplyScalar(it.mul); });
+    o.castShadow = true; o.receiveShadow = true;
+    if (it.hide && it.hide.some(h => o.name.toLowerCase().includes(h))) o.visible = false; });
+  for (const a of (it.attach || [])){ let bone = null; obj.traverse(o => { if (o.name === a.bone) bone = o; }); if (!bone) continue;
+    let part; if (a.proc === 'rod'){ part = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(.012, .02, 1.5, 6), new THREE.MeshStandardMaterial({color:0x8a5a33, roughness:1})); pole.position.y = .75; part.add(pole); }
+    else { if (!modelCache[a.src]) modelCache[a.src] = await loadAny(a.src); part = modelCache[a.src].obj.clone(); }
+    if (a.rot) part.rotation.set(...a.rot.map(v => v * Math.PI / 180)); if (a.scale !== undefined) part.scale.setScalar(a.scale); part.traverse(o => { if (o.isMesh) o.castShadow = true; }); bone.add(part); }
+  const holder = new THREE.Group(); holder.add(obj);
+  if (it.anim){ const all = it.anim.file ? await clipsOf(it.anim.file) : clips; const clip = all.find(c => c.name === it.anim.clip) || all.find(c => c.name.toLowerCase().includes(it.anim.clip.toLowerCase()));
+    if (clip){ const mx = new THREE.AnimationMixer(obj); mx.clipAction(clip).play(); mx.setTime((it.anim.t || 0) * clip.duration); } }
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder, true), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const k = it.h ? it.h / size.y : (it.w ? it.w / Math.max(size.x, size.z) : 1);
+  obj.position.set(-c.x, -box.min.y, -c.z);
+  const outer = new THREE.Group(); outer.add(holder); holder.scale.setScalar(k);
+  holder.rotation.y = 0; outer.rotation.y = (it.rotY || 0) * Math.PI / 180; outer.position.set(it.x || 0, it.y || 0, it.z || 0);
+  if (it.tilt) outer.rotation.z = it.tilt * Math.PI / 180;
+  return outer;
+}
+function decal(d){
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({color:d.color || 0xE9CF8F, roughness:1, metalness:0, side:THREE.DoubleSide});
+  if (d.type === 'path'){ // smooth strip through points [[x,z],...], width w
+    const pts = d.pts.map(p => new THREE.Vector3(p[0], 0, p[1])), curve = new THREE.CatmullRomCurve3(pts), n = Math.max(8, Math.round(curve.getLength() / 3));
+    const edge = d.edge ? new THREE.MeshStandardMaterial({color:d.edge, roughness:1, side:THREE.DoubleSide}) : null;
+    for (const [w, m, yy] of [[d.w + 4, edge, .05], [d.w, mat, .1]]){ if (!m) continue;
+      const pos = [], idx = [];
+      for (let i = 0; i <= n; i++){ const t = i / n, p = curve.getPointAt(t), tg = curve.getTangentAt(t), nx = -tg.z, nz = tg.x, ww = w * (d.taper ? (.55 + .45 * Math.sin(Math.PI * Math.min(1, t * 1.6))) : 1) / 2;
+        pos.push(p.x + nx * ww, yy, p.z + nz * ww, p.x - nx * ww, yy, p.z - nz * ww); if (i) idx.push(2*i-2, 2*i-1, 2*i, 2*i-1, 2*i+1, 2*i); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+      const me = new THREE.Mesh(geo, m); me.receiveShadow = true; g.add(me); } }
+  if (d.type === 'soil' || d.type === 'pad'){ // rounded rectangle patch at (x,z) w×d, rotated; soil gets furrows
+    const sh = new THREE.Shape(), w = d.w, h = d.d, r = Math.min(d.r ?? 6, w / 2, h / 2);
+    sh.moveTo(-w/2 + r, -h/2); sh.lineTo(w/2 - r, -h/2); sh.quadraticCurveTo(w/2, -h/2, w/2, -h/2 + r); sh.lineTo(w/2, h/2 - r); sh.quadraticCurveTo(w/2, h/2, w/2 - r, h/2); sh.lineTo(-w/2 + r, h/2); sh.quadraticCurveTo(-w/2, h/2, -w/2, h/2 - r); sh.lineTo(-w/2, -h/2 + r); sh.quadraticCurveTo(-w/2, -h/2, -w/2 + r, -h/2);
+    const geo = new THREE.ExtrudeGeometry(sh, {depth:d.th || 1.2, bevelEnabled:false}); geo.rotateX(-Math.PI / 2);
+    const me = new THREE.Mesh(geo, mat); me.receiveShadow = true; g.add(me);
+    if (d.type === 'soil' && d.rows){ const rm = new THREE.MeshStandardMaterial({color:d.rowColor || 0x7A4E2C, roughness:1});
+      for (let i = 0; i < d.rows; i++){ const zz = -h/2 + (i + .5) * h / d.rows; const bar = new THREE.Mesh(new THREE.BoxGeometry(w - 6, 1.6, h / d.rows * .45), rm); bar.position.set(0, (d.th || 1.2) + .3, zz); bar.receiveShadow = true; g.add(bar); } }
+    g.position.set(d.x || 0, 0, d.z || 0); g.rotation.y = (d.rotY || 0) * Math.PI / 180; }
+  if (d.type === 'water'){ const geo = new THREE.PlaneGeometry(d.w, d.d); geo.rotateX(-Math.PI / 2); const me = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0x5DCBEE, roughness:.6})); me.position.set(d.x || 0, .02, d.z || 0); g.add(me); }
+  return g;
+}
+// opts.skip: item kinds left out of this render (e.g. ['person', 'animal'] while those layers are not in the game yet).
+// Besides the PNG, the meta says where the scene stands on the ground: foot (a quad per item and decal, output px),
+// door and wet points projected the same way, so the map can find room for it.
+window.renderScene = async (sc, opts = {}) => {
+  const items = sc.items.filter(it => !(opts.skip || []).includes(it.kind));
+  for (const it of items) if (it.tex && !texCache[it.tex]){ const t = await new THREE.TextureLoader().loadAsync(it.tex); t.colorSpace = THREE.SRGBColorSpace; texCache[it.tex] = t; }
+  const scene = new THREE.Scene(), PPU = sc.ppu || 2, root = new THREE.Group(); scene.add(root);
+  const parts = [];
+  for (const d of (sc.decals || [])){ const g = decal(d); root.add(g); parts.push(g); }
+  for (const it of items){ const o = await inst(it); root.add(o); parts.push(o); }
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root, true);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({opacity:.2})); ground.receiveShadow = true; ground.position.y = .01; scene.add(ground);
+  scene.add(new THREE.HemisphereLight(0xfffbe8, 0x6f6658, 1.5));
+  const dir = new THREE.Vector3(.45, .62, 1).normalize();
+  const sun = new THREE.DirectionalLight(0xfff2da, 2.4); const sunDir = new THREE.Vector3(-3, 11, 4).normalize(); const ctr = box.getCenter(new THREE.Vector3()); const rad = box.getSize(new THREE.Vector3()).length();
+  sun.position.copy(ctr).addScaledVector(sunDir, rad * 2); sun.target.position.copy(ctr); scene.add(sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); const sc2 = sun.shadow.camera; sc2.left = -rad; sc2.right = rad; sc2.top = rad; sc2.bottom = -rad; sc2.near = .1; sc2.far = rad * 5; sun.shadow.bias = -.0005; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xdce8ff, .6); fill.position.set(5, 2, 3); scene.add(fill);
+  // ortho camera: fit box corners in view space
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 10000); cam.position.copy(ctr).addScaledVector(dir, 3000); cam.lookAt(ctr); cam.updateMatrixWorld(true);
+  const inv = cam.matrixWorldInverse; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const cx of [box.min.x, box.max.x]) for (const cy of [box.min.y, box.max.y]) for (const cz of [box.min.z, box.max.z]){ const v = new THREE.Vector3(cx, cy, cz).applyMatrix4(inv); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+  const pad = 10; x0 -= pad; x1 += pad + 16; y0 -= pad; y1 += pad + 6;
+  cam.left = x0; cam.right = x1; cam.top = y1; cam.bottom = y0; cam.updateProjectionMatrix();
+  const W = Math.round((x1 - x0) * PPU), H = Math.round((y1 - y0) * PPU);
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setSize(W, H); renderer.render(scene, cam);
+  const org = new THREE.Vector3(0, 0, 0).project(cam), ax = (org.x + 1) / 2 * W, ay = (1 - org.y) / 2 * H;
+  const png = renderer.domElement.toDataURL('image/png');
+  renderer.setSize(R, R); renderer.shadowMap.enabled = false;
+  const px = v => { const q = v.clone().project(cam); return [+((q.x + 1) / 2 * W).toFixed(1), +((1 - q.y) / 2 * H).toFixed(1)]; };
+  const foot = parts.map(o => { const b = new THREE.Box3().setFromObject(o, true);
+    return [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].flatMap(([x, z]) => px(new THREE.Vector3(x, 0, z))); });
+  const pt = p => px(new THREE.Vector3(p[0], 0, p[1]));
+  meta[sc.name] = {w:W, h:H, ax:+ax.toFixed(1), ay:+ay.toFixed(1), ppu:PPU, items:items.length, foot,
+    door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt)};
+  await fetch('/save', {method:'POST', body:JSON.stringify({name:sc.name, png})});
+  await fetch('/meta', {method:'POST', body:JSON.stringify({file:'meta_scenes_' + sc.name, data:meta[sc.name]})});
+  return meta[sc.name];
+};
+window.THREE = THREE; log('ready');
+
+</script></body></html>

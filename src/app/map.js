@@ -9,6 +9,8 @@ import {endSession, later} from './session.js';
 import {G, hideNudge, tutPlace} from './game.js';
 import {I} from './icons.js';
 import {IMG, SET, SPR, spritesLoaded} from './sprites.js';
+import {SCN} from './scene-data.js';
+import {REGIONS} from './world.js';
 import {musicChapter, sClick} from './audio.js';
 import {renderCoins} from './economy.js';
 
@@ -61,6 +63,86 @@ function catmull(P, step){
 }
 const tracePath = (ctx, L) => { ctx.beginPath(); L.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); };
 function offsetLine(L, d){ return L.map((p, i) => { const a = L[Math.max(0, i - 1)], b = L[Math.min(L.length - 1, i + 1)], ang = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; return {x:p.x + Math.cos(ang) * d, y:p.y + Math.sin(ang) * d}; }); }
+/* Mini-scenes. The map is cut into SCENE_CELL cells; each holds bits: near the road, on the river bank, in the water,
+   under a level button, taken by a scene, on a path. A scene's masks (scene-data.js) are spans of the same cells. */
+const SCENE_CELL = 6;   // CSS px: must match CELL in tools/world/build_scenes.py
+const ROAD_BIT = 1, BANK_BIT = 2, WATER_BIT = 4, NODE_BIT = 8, SCN_BIT = 16, PATH_BIT = 32, OUT_BIT = 128;
+function occupancy(W, road, river, nodes){
+  const C = SCENE_CELL, GW = Math.ceil(W / C), GH = Math.ceil(totalH / C) + 1, g = new Uint8Array(GW * GH);
+  const at = (x, y) => { const gx = Math.floor(x / C), gy = Math.floor(y / C); return gx < 0 || gx >= GW || gy < 0 || gy >= GH ? OUT_BIT : g[gy * GW + gx]; };
+  const mark = (x, y, rx, ry, bit) => {
+    for (let gy = Math.max(0, Math.floor((y - ry) / C)); gy <= Math.min(GH - 1, Math.floor((y + ry) / C)); gy++)
+      for (let gx = Math.max(0, Math.floor((x - rx) / C)); gx <= Math.min(GW - 1, Math.floor((x + rx) / C)); gx++){
+        const dx = (gx + .5) * C - x, dy = (gy + .5) * C - y; if ((dx / rx) ** 2 + (dy / ry) ** 2 <= 1) g[gy * GW + gx] |= bit; } };
+  const any = (x0, y0, x1, y1, bits) => { for (let y = y0; y <= y1 + C - 1; y += C) for (let x = x0; x <= x1 + C - 1; x += C) if (at(Math.min(x, x1), Math.min(y, y1)) & bits) return true; return false; };
+  for (const p of road) mark(p.x, p.y, 32, 32, ROAD_BIT);   // the road is 60 px wide with its edge
+  for (const p of river){ mark(p.x, p.y, 46, 46, BANK_BIT); mark(p.x, p.y, 22, 22, WATER_BIT); }
+  for (const n of nodes) mark(n.x, n.y + 4, 46, 42, NODE_BIT);   // the button with its wooden side
+  return {at, mark, any};
+}
+const cellsOf = {};   // scene name → {body, foot}: flat [dx, dy, …] lists of cell centres from the anchor
+function sceneCells(name){
+  if (cellsOf[name]) return cellsOf[name];
+  const flat = L => { const o = []; for (const [dy, x0, x1] of L) for (let dx = x0; dx <= x1; dx += SCENE_CELL) o.push(dx, dy); return o; };
+  return (cellsOf[name] = {body:flat(SCN[name].body), foot:flat(SCN[name].foot)});
+}
+/* Each region scene goes beside its levels: the anchor is searched on a grid between the two nodes, the scene must
+   keep its whole picture off the road, the buttons and other scenes, and its lot off the river (a pier is the other
+   way round: its wet points must stand in the water). Of the places that fit, the one whose door is about 75 px from
+   the road and nearest the middle of the levels wins. Then a path from the door to the road, if a short one fits. */
+function placeScenes(occ, road, river, nodes, dist, items){
+  const C = SCENE_CELL, placed = [], paths = [];
+  const nodeY = g => nodes[Math.min(nodes.length, Math.max(1, g)) - 1].y;
+  for (const R of REGIONS) for (const sp of R.scenes){
+    const m = SCN[sp.name]; if (!m) continue;
+    const cells = sceneCells(sp.name), bank = sp.at === 'bank';
+    const fits = (X, Y) => {
+      const B = cells.body, F = cells.foot;
+      for (let i = 0; i < B.length; i += 2) if (occ.at(X + B[i], Y + B[i + 1]) & (ROAD_BIT | NODE_BIT | SCN_BIT | OUT_BIT)) return false;
+      if (bank){
+        if (occ.at(X, Y) & WATER_BIT) return false;
+        return m.wet.every(([dx, dy]) => occ.at(X + dx, Y + dy) & WATER_BIT);
+      }
+      for (let i = 0; i < F.length; i += 2) if (occ.at(X + F[i], Y + F[i + 1]) & BANK_BIT) return false;
+      return true;
+    };
+    let best = null;
+    // its own levels first; on a narrow screen there may be no room there, then one level more on each side
+    for (let wide = 0; wide <= 1 && !best; wide++){
+      const g0 = sp.levels[0] - wide, g1 = sp.levels[1] + wide, yTop = nodeY(g1) - 20, yBot = nodeY(g0) + 50, yMid = (nodeY(sp.levels[0]) + nodeY(sp.levels[1])) / 2;
+      const near = road.filter(p => p.y > yTop - 400 && p.y < yBot + 400);   // only this stretch of road matters
+      const tryAt = (X, Y) => { if (Y < yTop || Y > yBot || !fits(X, Y)) return;
+        const d = m.door ? dist(near, X + m.door[0], Y + m.door[1], 400) : 75, score = Math.abs(d - 75) + Math.abs(Y - yMid) * .25;
+        if (!best || score < best.score) best = {X, Y, score}; };
+      // every other cell first, then the cells around the best of those
+      for (let Y = Math.ceil(yTop / C) * C; Y <= yBot; Y += 2 * C){
+        // on a wide screen look no farther than 300 px from the road: a scene is part of the street
+        const rx = near.reduce((a, p) => Math.abs(p.y - Y) < Math.abs(a.y - Y) ? p : a, near[0]).x;
+        for (let X = Math.max(C, Math.ceil((rx - 300) / C) * C); X < Math.min(mapW, rx + 300); X += 2 * C) tryAt(X, Y);
+      }
+      if (best){ const {X, Y} = best; for (const dx of [-C, 0, C]) for (const dy of [-C, 0, C]) if (dx || dy) tryAt(X + dx, Y + dy); }
+    }
+    if (!best){ placed.push({name:sp.name, missed:true}); continue; }
+    const {X, Y} = best, path = m.door && scenePath(occ, road, river, nodes, dist, X + m.door[0], Y + m.door[1]);
+    const B = cells.body; for (let i = 0; i < B.length; i += 2) occ.mark(X + B[i] + C / 2, Y + B[i + 1] + C / 2, C * .6, C * .6, SCN_BIT);
+    if (path){ paths.push(path); for (const p of path) occ.mark(p.x, p.y, 8, 8, PATH_BIT); }
+    items.push({name:'scene_' + sp.name, x:X, y:Y, s:.5});
+    placed.push({name:sp.name, x:X, y:Y, path:!!path});
+  }
+  return {placed, paths};
+}
+// A soft curve from a door to the road's edge: joins the road away from the buttons, never over the river or another scene.
+function scenePath(occ, road, river, nodes, dist, sx, sy){
+  let p = null, pd = 1e9;
+  for (const q of road){ if (Math.abs(q.y - sy) > 160 || nodes.some(n => (n.x - q.x) ** 2 + (n.y - q.y) ** 2 < 44 * 44)) continue;
+    const d = (q.x - sx) ** 2 + (q.y - sy) ** 2; if (d < pd){ pd = d; p = q; } }
+  if (!p || Math.sqrt(pd) > 150) return null;
+  const L = Math.sqrt(pd) || 1, ex = p.x + (sx - p.x) / L * 20, ey = p.y + (sy - p.y) / L * 20;
+  const mx = (sx + ex) / 2 + (ey - sy) * .18, my = (sy + ey) / 2 - (ex - sx) * .18, pts = [];
+  for (let i = 0; i <= 24; i++){ const t = i / 24, u = 1 - t; pts.push({x:u * u * sx + 2 * u * t * mx + t * t * ex, y:u * u * sy + 2 * u * t * my + t * t * ey}); }
+  if (pts.some(q => dist(river, q.x, q.y, 60) < 40 || (occ.at(q.x, q.y) & SCN_BIT))) return null;
+  return pts;
+}
 export let SCENE = null;
 function buildScene(){
   const W = mapW, fit = Math.min(1, W / 520), r = mulberry32(4242);
@@ -89,11 +171,16 @@ function buildScene(){
   const bridgeSegs = bridges.map(seg => { const i0 = road.indexOf(seg[0]), i1 = road.indexOf(seg[seg.length - 1]); return road.slice(Math.max(0, i0 - 3), i1 + 4); });
   // props
   const items = [], taken = [];
-  const isTaken = (x, y, rad) => taken.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2);
+  const occ = occupancy(W, road, river, nodes);
+  const scenes = placeScenes(occ, road, river, nodes, dist, items);
+  // trees and the rest keep off the scenes and their paths: their foot off both, a tree's crown off the scenes
+  const isTaken = (x, y, rad) => taken.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2)
+    || occ.any(x - rad, y - rad * .7, x + rad, y + rad * .7, SCN_BIT | PATH_BIT) || (rad >= 20 && occ.any(x - rad * .8, y - 100, x + rad * .8, y, SCN_BIT));
   const add = (name, x, y, s, rad) => { items.push({name, x, y, s}); if (rad) taken.push({x, y, r:rad}); };
   const free = (x, y, roadPad, riverPad) => dist(road, x, y) > roadPad && dist(river, x, y) > riverPad;
   for (let g = 2; g <= NLEV; g += 3){
     const ch = Math.floor((g - 1) / LEVELS), lvl = (g - 1) % LEVELS + 1, n = nodePos(ch, lvl), S = SET[ch];
+    if (REGIONS.some(R => R.chapter === ch)) continue;   // a region's chapter has mini-scenes instead
     const sides = n.x < W / 2 ? [1, -1] : [-1, 1];
     let placed = false;
     for (const side of sides){
@@ -130,7 +217,7 @@ function buildScene(){
     add(pick(r, S.small), x, y, .3 + r() * .12, 10);
   }
   items.sort((a, b) => a.y - b.y);
-  SCENE = {road, river, bridgeSegs, items, nodes};
+  SCENE = {road, river, bridgeSegs, items, nodes, paths:scenes.paths, placed:scenes.placed};
 }
 function vgrad(ctx, top, h, key){ const g = ctx.createLinearGradient(0, top, 0, top + h); for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, palAt(top + h * i / 12, key)); return g; }
 function drawBridge(ctx, seg){
@@ -172,6 +259,10 @@ function paintChunk(ctx, W, top, h){
     for (let i = 0; i < riv.length; i += 6){ const p = riv[i]; if (r() < .5) continue; const o = (r() - .5) * 30, w = 6 + r() * 8; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x + o - w, p.y); ctx.quadraticCurveTo(p.x + o, p.y - 3, p.x + o + w, p.y); ctx.stroke(); }
     for (let i = 3; i < riv.length; i += 17){ const p = riv[i]; if (r() < .45 || S.road.some(q => Math.abs(q.y - p.y) < 50 && Math.abs(q.x - p.x) < 60)) continue; const x = p.x + (r() - .5) * 26, y = p.y;
       ctx.fillStyle = palAt(y, 'lily'); ctx.beginPath(); ctx.ellipse(x, y, 9, 5.5, 0, .5, Math.PI * 2 - .1); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(x - 2, y - 1.5, 4, 2, 0, 0, Math.PI * 2); ctx.fill(); }
+  }
+  if (spritesLoaded) for (const P of S.paths){   // paths from the scenes' doors, under the road so they join it
+    if (!P.some(inView)) continue;
+    for (const [w, k] of [[11, 'roadE'], [8, 'road']]){ ctx.strokeStyle = palAt(P[0].y, k); ctx.lineWidth = w; tracePath(ctx, P); ctx.stroke(); }
   }
   const road = S.road.filter(inView);
   if (road.length > 1){
