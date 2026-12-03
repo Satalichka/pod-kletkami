@@ -10,8 +10,10 @@ For refactors that must not change the look (CSS cleanup, module moves, storage 
     CHROME=/usr/bin/google-chrome python3 tools/tests/visual.py OLD_DIR [NEW_DIR]
 
 Screens: the map and its popups (level, hard level, settings, calendar, gallery, shop, chest), boards (a level,
-a hard level, the daily picture), pause, loss, win and the first-level tutorial, and buttons under the mouse
-(hovered, pressed, disabled), at 375×812 and 1280×900.
+a hard level, the daily picture), pause, loss, win and the first-level tutorial; with an empty purse and no hints
+(the buy plus, level 36 whole and zoomed with the small map, pause and loss with a streak at stake, the chapter
+finale, the empty shop, the days gallery); and buttons under the mouse (hovered, pressed, disabled),
+at 375×812 and 1280×900.
 Boards use fixed seeds, the clock shows 0:00, animations are off and reduced motion is on (no confetti, no brush).
 Both versions must have the same DOM: the style check compares element by element.
 The font is src/fonts/ since the step after 9f275d4; versions up to 9f275d4 load it from Google Fonts and need the
@@ -53,6 +55,24 @@ SCREENS = [
 SAVE = ("localStorage.clear(); localStorage.setItem('pk8-tut', 'true');"
         "localStorage.setItem('pk3-progress', JSON.stringify({'0-1':3, '0-2':2, '0-3':3, '0-4':1, '0-5':3}));"
         "localStorage.setItem('pk3-coins', '120'); localStorage.setItem('pk6-daily', JSON.stringify({'2026-12-01':3}));")
+# A player with no coins and no hints, a streak of 3 and chapter 1 done: what the main save never shows (the plus to
+# buy hints, a big board whole and zoomed with the small map, the streak warnings, the chapter finale, an empty purse).
+BROKE = ("localStorage.clear(); localStorage.setItem('pk8-tut', 'true');"
+         "localStorage.setItem('pk3-progress', JSON.stringify(Object.fromEntries(Array.from({length:11}, (_, k) => ['0-' + (k + 1), 3]))));"
+         "localStorage.setItem('pk3-coins', '0'); localStorage.setItem('pk3-scan', '0'); localStorage.setItem('pk6-streak', '3');")
+ZOOM = ("const st = document.querySelector('#stage'), r = st.getBoundingClientRect();"
+        " st.dispatchEvent(new WheelEvent('wheel', {ctrlKey:true, deltaY:-600, clientX:r.left + r.width / 2, clientY:r.top + r.height / 2, bubbles:true, cancelable:true}));")
+BROKE_SCREENS = [
+    ('big-board', js(CLOSE + "__pk.startLevel(2, 12, [], 4242); await sleep(800);"), 0),
+    ('big-zoomed', js(ZOOM + "await sleep(600);"), 0),
+    # the streak is at stake once the first move is made on a level not yet won
+    ('pause-streak', js("tap(150); await sleep(900); __pk.openPause(); await sleep(500);"), 0),
+    ('chapter-win', js(CLOSE + "__pk.startLevel(0, 12, [], 4242); await sleep(300); tap(60); await sleep(900); __pk.win(); await sleep(2600);"), 0),
+    ('lose-streak', js(CLOSE + "__pk.startLevel(1, 1, [], 4242); await sleep(300); tap(60); await sleep(900); const G = __pk.G; G.hearts = 1; __pk.hitMine(G.mine.indexOf(1)); await sleep(700);"), 0),
+    ('shop-broke', '__pk.openShop()', 500),
+    ('chapter-done', '__pk.openChapterDone(0)', 900),
+    ('gallery-days', "__pk.openGallery('days')", 500),
+]
 # The first visit: the level 1 popup opens by itself; the tutorial board is started with a fixed seed.
 TUTORIAL = js(CLOSE + "__pk.startLevel(0, 1, [], 999); await sleep(900);")
 # Buttons under the mouse: (name, element, what the mouse does). Pressed = the button is held down.
@@ -106,6 +126,12 @@ async def shots(browser, url, tag, vw, vh):
     page = await open_page("localStorage.clear();")
     await page.evaluate(TUTORIAL); await snap(page, tag, vw, 'tutorial', styles)
     await page.close()
+    page = await open_page(BROKE)
+    for name, script, wait in BROKE_SCREENS:
+        await page.evaluate(script); await page.wait_for_timeout(wait or 100)
+        await snap(page, tag, vw, name, styles)
+        if not script.startswith('async'): await page.evaluate(CLOSE)
+    await page.close()
     page = await open_page(SAVE)
     for name, sel, how in MOUSE:
         if sel.startswith('#grid'): await page.evaluate(js("__pk.startLevel(0, 5, [], 12345); await sleep(300);"))
@@ -135,7 +161,7 @@ async def main():
     if not OLD: print(__doc__); sys.exit(2)
     OUT.mkdir(exist_ok=True)
     old, new = serve(OLD), serve(NEW); exe = os.environ.get('CHROME'); bad = 0
-    names = [s[0] for s in SCREENS] + ['tutorial'] + [m[0] for m in MOUSE]
+    names = [s[0] for s in SCREENS] + ['tutorial'] + [s[0] for s in BROKE_SCREENS] + [m[0] for m in MOUSE]
     async with async_playwright() as p:
         # Partial raster lets the same page come out a few pixels different between loads (antialiasing at node edges).
         args = ['--disable-partial-raster']
