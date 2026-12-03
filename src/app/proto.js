@@ -3,6 +3,7 @@
    The author compares the options live (pause or settings): cell size, how the edge shows there is more board,
    pinch zoom. The choice is kept in localStorage 'pk-proto', apart from the player's save. */
 import {$, PROTO, reduceMotion, store} from './util.js';
+import {BLOT, FLAG, HIDDEN} from './config.js';
 
 export {PROTO};
 export const proto = {cell:34, edge:'shadow', pinch:true, ...store.get('pk-proto', {})};
@@ -56,7 +57,7 @@ export function protoEdges(stage, board, G){
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
   c.fillStyle = 'rgba(46,36,72,.55)'; c.fillRect(0, 0, w, h);
   for (let i = 0; i < G.N; i++){
-    const s = G.st[i]; c.fillStyle = s === 0 ? '#F4EBDD' : s === 2 ? '#E8475C' : s === 3 ? '#2B2F6E' : 'rgba(255,255,255,.18)';
+    const s = G.st[i]; c.fillStyle = s === HIDDEN ? '#F4EBDD' : s === FLAG ? '#E8475C' : s === BLOT ? '#2B2F6E' : 'rgba(255,255,255,.18)';
     c.fillRect((i % G.cols) * cw, Math.floor(i / G.cols) * ch, cw - .4, ch - .4);
   }
   const b = board.getBoundingClientRect(), x0 = Math.max(0, r.left - b.left) / b.width, x1 = Math.min(b.width, r.right - b.left) / b.width;

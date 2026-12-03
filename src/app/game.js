@@ -4,7 +4,7 @@ import * as L from '../levels.js';
 import {$, $$, circ, fmtTime, pick, reduceMotion, rnd, rrect, shade} from './util.js';
 import {addCoins, renderCoins, syncCoins} from './economy.js';
 import {BLOTS, GHOSTS, I, INK} from './icons.js';
-import {BOOST_FROM, CUPS, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
+import {BLOT, BOOST_FROM, CUPS, FLAG, HIDDEN, OPEN, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
 import {confetti} from './fx.js';
 import {cupTier, monthDone, openCalendar, openChest, openGallery, openLose, openPause, openSettings, openShop, openWin} from './screens.js';
 import {dailyArt, levelArt, levelName, paintArt} from './art.js';
@@ -41,7 +41,8 @@ function fxWin(){ const cols = ['224,83,61','53,87,212','43,140,94','242,181,42'
 // A safe hidden cell a careful player could deduce from the visible numbers, with the numbers that prove it.
 function deducibleSafe(){
   const k = new Int8Array(G.N);
-  for (let i = 0; i < G.N; i++) k[i] = G.st[i] === 1 ? 1 : G.st[i] === 3 || G.given.has(i) ? 2 : 0;
+  // the engine's codes: 0 unknown, 1 open, 2 a blot the player knows (hit, or flagged by a booster)
+  for (let i = 0; i < G.N; i++) k[i] = G.st[i] === OPEN ? 1 : G.st[i] === BLOT || G.given.has(i) ? 2 : 0;
   return E.deducibleSafe(G.grid, G.adj, k);
 }
 /* =========================================================
@@ -165,22 +166,22 @@ function resetView(){
 function renderCell(i, delay = 0){
   const el = cells[i], s = G.st[i];
   el.style.setProperty('--d', delay + 'ms');
-  el.classList.toggle('open', s === 1 || s === 3);
-  el.classList.toggle('num', s === 1 && G.adj[i] > 0);
-  el.classList.toggle('given', s === 2 && G.given.has(i));
+  el.classList.toggle('open', s === OPEN || s === BLOT);
+  el.classList.toggle('num', s === OPEN && G.adj[i] > 0);
+  el.classList.toggle('given', s === FLAG && G.given.has(i));
   el.classList.remove('done', 'ready', 'reveal', 'wrong');
-  if (s === 1) el.innerHTML = G.adj[i] ? `<span class="n n${G.adj[i]}">${G.adj[i]}</span>` : '';
-  else if (s === 2) el.innerHTML = `<span class="ic">${I.flag}</span>`;
-  else if (s === 3) el.innerHTML = `<span class="ic">${BLOTS[i % BLOTS.length]}</span>`;
+  if (s === OPEN) el.innerHTML = G.adj[i] ? `<span class="n n${G.adj[i]}">${G.adj[i]}</span>` : '';
+  else if (s === FLAG) el.innerHTML = `<span class="ic">${I.flag}</span>`;
+  else if (s === BLOT) el.innerHTML = `<span class="ic">${BLOTS[i % BLOTS.length]}</span>`;
   else el.innerHTML = '';
 }
 function floodReveal(i){
   const out = [], q = [[i, 0]], seen = new Set([i]);
   for (let h = 0; h < q.length; h++){
     const [x, d] = q[h];
-    if (G.st[x] !== 0 || G.mine[x]) continue;
-    G.st[x] = 1; out.push([x, d]);
-    if (G.adj[x] === 0) for (const y of NB[x]) if (!seen.has(y) && G.st[y] === 0){ seen.add(y); q.push([y, d + 1]); }
+    if (G.st[x] !== HIDDEN || G.mine[x]) continue;
+    G.st[x] = OPEN; out.push([x, d]);
+    if (G.adj[x] === 0) for (const y of NB[x]) if (!seen.has(y) && G.st[y] === HIDDEN){ seen.add(y); q.push([y, d + 1]); }
   }
   return out;
 }
@@ -193,7 +194,7 @@ export function showOpened(list){
   if (list.length) sCascade(maxd + 1, step || 40);
 }
 export function hitMine(i){
-  G.st[i] = 3; G.hearts--; G.mistakes++;
+  G.st[i] = BLOT; G.hearts--; G.mistakes++;
   renderCell(i); sBoom(); fxHit(i);
   if (!reduceMotion){ board.classList.remove('shake'); void board.offsetWidth; board.classList.add('shake'); }
   if (navigator.vibrate) try{ navigator.vibrate(60); }catch(e){}
@@ -219,7 +220,7 @@ export async function begin(i){
   if (G.boost.has('flags')){
     const r0 = Math.floor(i / G.cols), c0 = i % G.cols, ms = [];
     for (let k = 0; k < G.N; k++) if (G.mine[k]) ms.push([k, Math.hypot(Math.floor(k / G.cols) - r0, k % G.cols - c0) + rng() * 1.5]);
-    ms.sort((a, b) => a[1] - b[1]).slice(0, 3).forEach(([k], n) => { G.given.add(k); G.st[k] = 2; later(500 + n * 220, () => { renderCell(k); sFlag(true); }); });
+    ms.sort((a, b) => a[1] - b[1]).slice(0, 3).forEach(([k], n) => { G.given.add(k); G.st[k] = FLAG; later(500 + n * 220, () => { renderCell(k); sFlag(true); }); });
   }
   return true;
 }
@@ -229,27 +230,27 @@ function primary(i){
   if (G.tut && mode === 'dig' && !tutAllow('open', i)) return;
   act();
   const s = G.st[i];
-  if (mode === 'flag' && (s === 0 || s === 2)){ if (G.started) toggleFlag(i); else say('Сначала откройте первую клетку'); return; }
-  if (s === 0){
+  if (mode === 'flag' && (s === HIDDEN || s === FLAG)){ if (G.started) toggleFlag(i); else say('Сначала откройте первую клетку'); return; }
+  if (s === HIDDEN){
     if (!G.started){ begin(i).then(ok => { if (ok){ showOpened(floodReveal(i)); after(); } }); return; }
     if (G.mine[i]) hitMine(i); else showOpened(floodReveal(i));
     after();
-  } else if (s === 1 && G.adj[i] > 0) chord(i);
+  } else if (s === OPEN && G.adj[i] > 0) chord(i);
 }
 function toggleFlag(i){
   if (!G || G.over || !G.started) return;
-  const s = G.st[i]; if (s !== 0 && s !== 2) return;
+  const s = G.st[i]; if (s !== HIDDEN && s !== FLAG) return;
   if (G.given.has(i)){ say('Этот флажок поставил бонус'); return; }
   if (G.tut && !tutAllow('flag', i)) return;
   act();
-  G.st[i] = s === 0 ? 2 : 0; renderCell(i); sFlag(G.st[i] === 2);
+  G.st[i] = s === HIDDEN ? FLAG : HIDDEN; renderCell(i); sFlag(G.st[i] === FLAG);
   if (navigator.vibrate) try{ navigator.vibrate(15); }catch(e){}
   after();
 }
 function chord(i){
   if (G.tut) return;
   let f = 0; const hid = [];
-  for (const y of NB[i]){ if (G.st[y] === 2 || G.st[y] === 3) f++; else if (G.st[y] === 0) hid.push(y); }
+  for (const y of NB[i]){ if (G.st[y] === FLAG || G.st[y] === BLOT) f++; else if (G.st[y] === HIDDEN) hid.push(y); }
   if (!hid.length) return;
   if (f !== G.adj[i]){
     sNudge();
@@ -273,7 +274,7 @@ export function useHint(){
   let i = ded ? ded.cell : -1;
   if (i < 0){
     const front = [], any = [];
-    for (let k = 0; k < G.N; k++){ if (G.st[k] !== 0 || G.mine[k]) continue; any.push(k); if (NB[k].some(y => G.st[y] === 1)) front.push(k); }
+    for (let k = 0; k < G.N; k++){ if (G.st[k] !== HIDDEN || G.mine[k]) continue; any.push(k); if (NB[k].some(y => G.st[y] === OPEN)) front.push(k); }
     const list = front.length ? front : any; if (!list.length) return;
     i = list[Math.floor(Math.random() * list.length)];
   }
@@ -294,7 +295,7 @@ function spotlight(i, ded){
     const marks = (ded ? ded.proof : []).map(p => { const [px, py] = cellXY(p), m = document.createElement('div'); m.className = 'proof'; Object.assign(m.style, {left:(px - CS / 2) + 'px', top:(py - CS / 2) + 'px', width:CS + 'px', height:CS + 'px'}); board.appendChild(m); return m; });
     say(!ded ? 'Эту клетку можно открыть' : ded.kind === 'done' ? 'У этой цифры все кляксы уже найдены' : 'Сравните эти две цифры', true);
     later(reduceMotion ? 0 : 1600, () => { marks.forEach(m => m.remove()); say('', true); spot.style.transition = 'opacity .3s'; spot.style.opacity = '0'; setTimeout(() => spot.remove(), 320);
-      hinting = false; if (!G.over && G.st[i] === 0){ showOpened(floodReveal(i)); after(); } });
+      hinting = false; if (!G.over && G.st[i] === HIDDEN){ showOpened(floodReveal(i)); after(); } });
   };
   const step = now => { if (s !== session){ spot.remove(); return; } const k = dur ? Math.min(1, (now - t0) / dur) : 1; draw(k); if (k < 1) requestAnimationFrame(step); else land(); };
   requestAnimationFrame(step);
@@ -311,16 +312,16 @@ function tutState(){
     // a number whose closed neighbours are all blots: the first thing a player can be sure of
     let best = null;
     for (let i = 0; i < G.N; i++){
-      if (G.st[i] !== 1 || !G.adj[i]) continue;
-      const hid = NB[i].filter(y => G.st[y] === 0);
+      if (G.st[i] !== OPEN || !G.adj[i]) continue;
+      const hid = NB[i].filter(y => G.st[y] === HIDDEN);
       if (hid.length && hid.length === G.adj[i] && (!best || hid.length < best.hid.length)) best = {i, hid};
     }
     if (!best) return 'end';
     T.num = best.i; T.mine = best.hid[0]; T.hidN = best.hid.length;
   }
-  if (G.st[T.mine] !== 2) return mode === 'flag' ? 'flag' : 'tool-flag';
+  if (G.st[T.mine] !== FLAG) return mode === 'flag' ? 'flag' : 'tool-flag';
   if (T.safe == null){ const d = deducibleSafe(); if (!d) return 'end'; T.safe = d.cell; T.proof = d.proof; T.kind = d.kind; }
-  if (G.st[T.safe] === 0) return mode === 'dig' ? 'open' : 'tool-dig';
+  if (G.st[T.safe] === HIDDEN) return mode === 'dig' ? 'open' : 'tool-dig';
   return 'end';
 }
 const TUT_TEXT = {
@@ -379,14 +380,14 @@ function after(){ if (!G.over) updateNumbers(); updateHUD(); checkWin(); if (G.t
 function updateNumbers(){
   const {fade, rings} = G.eff;
   for (let i = 0; i < G.N; i++){
-    if (G.st[i] !== 1 || !G.adj[i]) continue;
+    if (G.st[i] !== OPEN || !G.adj[i]) continue;
     let hid = 0, fl = 0;
-    for (const y of NB[i]){ const s = G.st[y]; if (s === 0) hid++; else if (s === 2 || s === 3) fl++; }
+    for (const y of NB[i]){ const s = G.st[y]; if (s === HIDDEN) hid++; else if (s === FLAG || s === BLOT) fl++; }
     cells[i].classList.toggle('done', fade && hid === 0);
     cells[i].classList.toggle('ready', rings && hid > 0 && fl === G.adj[i]);
   }
 }
-export const openedCount = () => { let n = 0; for (let i = 0; i < G.N; i++) if (G.st[i] === 1) n++; return n; };
+export const openedCount = () => { let n = 0; for (let i = 0; i < G.N; i++) if (G.st[i] === OPEN) n++; return n; };
 function checkWin(){ if (!G.over && G.started && openedCount() === G.N - G.M) win(); }
 function brushReveal(){
   const tok = ++brushTok, W = fxW, H = fxH, cs = CS;
@@ -394,7 +395,7 @@ function brushReveal(){
   mctx.fillStyle = 'rgba(255,251,243,.52)'; mctx.fillRect(0, 0, W, H);
   const ins = Math.max(1.2, cs * .055);
   for (let i = 0; i < G.N; i++){
-    if (G.st[i] === 1 || G.st[i] === 3) continue;
+    if (G.st[i] === OPEN || G.st[i] === BLOT) continue;
     const x = (i % G.cols) * cs, y = Math.floor(i / G.cols) * cs;
     mctx.fillStyle = '#CEC3B2'; mctx.fillRect(x, y, cs, cs);
     const g = mctx.createLinearGradient(x, y, x, y + cs); g.addColorStop(0, '#FFFDF7'); g.addColorStop(1, '#EFE6D7');
@@ -434,7 +435,7 @@ function brushReveal(){
 }
 export function win(){
   G.over = true; G.won = true; hideNudge();
-  for (let i = 0; i < G.N; i++) if (G.mine[i] && G.st[i] === 0){ G.st[i] = 2; renderCell(i); }
+  for (let i = 0; i < G.N; i++) if (G.mine[i] && G.st[i] === HIDDEN){ G.st[i] = FLAG; renderCell(i); }
   updateHUD();
   const stars = G.mistakes === 0 ? 3 : G.mistakes === 1 ? 2 : 1;
   let reward, cup = null;
@@ -470,8 +471,8 @@ function lose(){
   G.over = true; hideNudge();
   const rng = E.mulberry32(G.seed ^ 0x1b873593);   // the order the blots show up in, the same for the same board
   for (let i = 0; i < G.N; i++){
-    if (G.mine[i] && G.st[i] === 0){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (rng() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
-    if (!G.mine[i] && G.st[i] === 2) cells[i].classList.add('wrong');
+    if (G.mine[i] && G.st[i] === HIDDEN){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (rng() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
+    if (!G.mine[i] && G.st[i] === FLAG) cells[i].classList.add('wrong');
     cells[i].classList.remove('ready');
   }
   updateHUD();
@@ -482,7 +483,7 @@ export function continueGame(){
   if (G.streakBefore != null){ save.streak = G.streakBefore; G.streakBefore = null; }
   persist(); syncCoins();
   G.over = false; G.hearts = 1; lastTick = performance.now();
-  for (let i = 0; i < G.N; i++) if (G.st[i] === 0 || G.st[i] === 2) renderCell(i);
+  for (let i = 0; i < G.N; i++) if (G.st[i] === HIDDEN || G.st[i] === FLAG) renderCell(i);
   updateNumbers(); updateHUD(); closePopup(true); act(); sPop(); say('Ещё одна жизнь. Осторожнее!');
 }
 /* =========================================================
@@ -494,7 +495,7 @@ export function updateHUD(){
   $('#lives').innerHTML = Array.from({length:max}, (_, k) => k < G.hearts ? I.heart : I.heartOff.replace('<svg', k < prevHearts && k >= G.hearts ? '<svg class="just"' : '<svg')).join('');
   $('#lives').setAttribute('aria-label', `Жизни: ${G.hearts}`);
   prevHearts = G.hearts;
-  let marked = 0; for (let i = 0; i < G.N; i++) if (G.st[i] === 2 || G.st[i] === 3) marked++;
+  let marked = 0; for (let i = 0; i < G.N; i++) if (G.st[i] === FLAG || G.st[i] === BLOT) marked++;
   $('#blotHud').innerHTML = `${BLOTS[0]}<span>${G.M - marked}</span>`;
   $('#blotHud').setAttribute('aria-label', `Осталось клякс: ${G.M - marked}`);
   renderTime();
@@ -543,10 +544,10 @@ grid.addEventListener('contextmenu', e => e.preventDefault());
 grid.addEventListener('pointerdown', e => {
   if (PROTO && protoDown(e)) return;
   const i = idxOf(e); if (i < 0 || hinting) return;
-  if (e.button === 2){ e.preventDefault(); act(); if (G.st[i] === 1 && G.adj[i]) chord(i); else toggleFlag(i); return; }
+  if (e.button === 2){ e.preventDefault(); act(); if (G.st[i] === OPEN && G.adj[i]) chord(i); else toggleFlag(i); return; }
   if (e.button !== 0) return;
   pressIdx = i; longFired = false; clearTimeout(pressTimer);
-  if (e.pointerType !== 'mouse') pressTimer = setTimeout(() => { longFired = true; if (G.st[i] === 0 || G.st[i] === 2) toggleFlag(i); }, 380);
+  if (e.pointerType !== 'mouse') pressTimer = setTimeout(() => { longFired = true; if (G.st[i] === HIDDEN || G.st[i] === FLAG) toggleFlag(i); }, 380);
 });
 grid.addEventListener('pointerup', e => {
   clearTimeout(pressTimer);
@@ -563,8 +564,8 @@ grid.addEventListener('pointerleave', () => { clearTimeout(pressTimer); clearPee
 grid.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return;
   clearPeek(); const i = idxOf(e);
-  if (i < 0 || !G || G.over || !G.eff.rings || G.st[i] !== 1 || !G.adj[i]) return;
-  peeked = NB[i].filter(y => G.st[y] === 0); peeked.forEach(y => cells[y].classList.add('peek'));
+  if (i < 0 || !G || G.over || !G.eff.rings || G.st[i] !== OPEN || !G.adj[i]) return;
+  peeked = NB[i].filter(y => G.st[y] === HIDDEN); peeked.forEach(y => cells[y].classList.add('peek'));
 });
 /* Prototype input (?dev&scroll): a finger that moves more than 10 px scrolls and opens nothing, a long press
    is cancelled by moving, two fingers pinch the cell size between «whole board» and «big», a mouse drags the board. */

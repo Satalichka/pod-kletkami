@@ -3,6 +3,8 @@ import * as L from '../levels.js';
 import {PROTO} from './util.js';
 
 export const LEVELS = L.LEVELS;
+// What a cell of the board (G.st) is: closed, open, flagged by the player or a booster, a blot the player hit.
+export const HIDDEN = 0, OPEN = 1, FLAG = 2, BLOT = 3;
 /* =========================================================
    Levels: size, density, logic difficulty, helpers, difficulty tier
    ========================================================= */
