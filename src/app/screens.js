@@ -8,8 +8,7 @@ import {goNext, mapToast, nextOf, renderChest, renderMap, renderSide, showMap} f
 import {CHAPTERS, dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, persist, resetSave, save, starsOf} from './save.js';
 import {confetti, confettiAt} from './fx.js';
-import {G, act, burnStreak, continueGame, openedCount, protoRefit, resetTutorial, restartCurrent, startDaily, startLevel, streakAtStake, updateHUD} from './game.js';
-import {PROTO, protoBind, protoHTML} from './proto.js';
+import {G, act, burnStreak, continueGame, openedCount, resetTutorial, restartCurrent, startDaily, startLevel, streakAtStake, updateHUD} from './game.js';
 import {later} from './session.js';
 import {musicDuck, musicOn, sClick, sNudge, sWin, setMusic, setSound, soundOn, tone} from './audio.js';
 
@@ -256,7 +255,7 @@ export function openSettings(){
       <button data-dev="coins">+100 монет</button>
       <button data-dev="tut">Обучение заново</button>
       <button data-dev="reset">Сбросить прогресс</button>
-    </div>` : ''}${PROTO ? protoHTML() : ''}
+    </div>` : ''}
     <p class="credits">3D-модели: KayKit от Kay Lousberg и Stylized Nature MegaKit от Quaternius (CC0). Интерфейс: CrispKit от anipixels.</p>`
   });
   p.querySelectorAll('[data-sw]').forEach(sw => sw.addEventListener('click', () => {
@@ -264,7 +263,6 @@ export function openSettings(){
     if (sw.dataset.sw === 'sound') setSound(on); else setMusic(on);
   }));
   if (!DEV) return;
-  if (PROTO) protoBind(p, protoActions);
   p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; renderMap(); });
   p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
   p.querySelector('[data-dev="tut"]').addEventListener('click', () => { resetTutorial(); closePopup(true); openLevel(0, 1); });
@@ -274,12 +272,10 @@ export function openSettings(){
     r.dataset.armed = '1'; r.textContent = 'Точно? Нажмите ещё раз';
   });
 }
-// Prototype of the big board (?dev&scroll): options in settings and pause, and a quick way to the big levels.
-const protoActions = {onChange:protoRefit, go:v => v === 'daily' ? startDaily(todayKey()) : startLevel(Math.floor((v - 1) / LEVELS), (v - 1) % LEVELS + 1)};
 export function openPause(){
   const risk = streakAtStake() && !G.over;
-  const p = openPopup({
-    title:'Пауза', tier:G.cfg.tier, html:(risk ? `<div class="warn">${I.flame}<span>Если выйти или начать заново, серия побед сгорит: ${save.streak}</span></div>` : '') + (PROTO ? protoHTML() : ''),
+  openPopup({
+    title:'Пауза', tier:G.cfg.tier, html:risk ? `<div class="warn">${I.flame}<span>Если выйти или начать заново, серия побед сгорит: ${save.streak}</span></div>` : '',
     primary:{label:'Продолжить', onClick:() => { closePopup(true); act(); }},
     icons:[
       iconBtn(I.replay, 'Начать заново', () => { burnStreak(); restartCurrent(); }),
@@ -289,5 +285,4 @@ export function openPause(){
     ],
     onClose:() => act()
   });
-  if (PROTO) protoBind(p, protoActions);
 }

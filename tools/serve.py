@@ -36,6 +36,5 @@ print(f'http://127.0.0.1:{port}/')
 if lan:
     ip = lan_ip()
     print(f'в той же Wi-Fi сети: http://{ip}:{port}/index.html' if ip else 'адрес в сети не найден: подключитесь к Wi-Fi')
-    if ip: print(f'прототип большого поля: http://{ip}:{port}/index.html?dev&scroll')
 sys.stdout.flush()
 srv.serve_forever()

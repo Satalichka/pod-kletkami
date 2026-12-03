@@ -1,6 +1,5 @@
-/* «Под клетками» — game settings on top of src/levels.js: screen fit, dates, boosters, cups, tips, prices, chest. */
+/* «Под клетками» — game settings on top of src/levels.js: dates, boosters, cups, tips, prices, chest. */
 import * as L from '../levels.js';
-import {PROTO} from './util.js';
 
 export const LEVELS = L.LEVELS;
 // What a cell of the board (G.st) is: closed, open, flagged by the player or a booster, a blot the player hit.
@@ -11,19 +10,8 @@ export const HIDDEN = 0, OPEN = 1, FLAG = 2, BLOT = 3;
 export const TIER_NAMES = ['', 'Сложный уровень', 'Очень сложный уровень'];
 export const gnum = L.gnum;
 // The level as designed (src/levels.js), fitted to the screen.
-// In the big-board prototype (?dev&scroll) the level keeps its designed size: the board scrolls instead.
-export const levelCfg = (ch, lvl) => PROTO ? withCoins(L.levelCfg(ch, lvl)) : fitToScreen(L.levelCfg(ch, lvl));
-// On small screens shrink the board so every cell stays at least ~30px for a finger
-function fitToScreen(c){
-  const dens = c.dens;
-  const aw = Math.min(window.innerWidth || 800, 900) - 48, ah = (window.innerHeight || 800) - 300;
-  const maxCols = Math.max(7, Math.floor(aw / 30)), maxRows = Math.max(8, Math.floor(ah / 30));
-  if (c.cols > maxCols || c.rows > maxRows){
-    c.cols = Math.min(c.cols, maxCols); c.rows = Math.min(c.rows, maxRows);
-    c.mines = Math.round(c.cols * c.rows * dens);   // the logic target stays: a smaller board must not make a later level easier
-  }
-  return withCoins(c);
-}
+// The level as designed (src/levels.js), the same on every screen: a big board is zoomed and scrolled, never cut.
+export const levelCfg = (ch, lvl) => withCoins(L.levelCfg(ch, lvl));
 const withCoins = c => (c.coins = Math.max(2, Math.min(6, Math.round(c.cols * c.rows / 45))), c);
 /* Daily picture: one board per calendar day, the same for every player (seeded by the date, fixed start). */
 const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
