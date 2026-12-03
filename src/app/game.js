@@ -14,6 +14,7 @@ import {genWorkerGet, generateAsync} from './gen.js';
 import {musicChapter, musicDuck, sBoom, sBrush, sCascade, sClick, sFlag, sHint, sNudge, sPop, sWin} from './audio.js';
 import {PLUS, closePopup} from './ui.js';
 import {renderSide, showScreen} from './map.js';
+import {PROTO, proto, protoEdges} from './proto.js';
 
 export let mode = 'dig', G = null, NB = [], cells = [];
 const board = $('#board'), grid = $('#grid'), pic = $('#pic'), mask = $('#mask'), fxc = $('#fx');
@@ -46,22 +47,55 @@ function deducibleSafe(){
 /* =========================================================
    Board layout & painting
    ========================================================= */
-let paintedKey = '';
+let paintedKey = '', fitCS = 30;
+const stage = $('#stage');
+if (PROTO) stage.classList.add('scroll');
+const sizeBoard = () => { board.style.width = CS * G.cols + 'px'; board.style.height = CS * G.rows + 'px'; board.style.setProperty('--cs', CS + 'px'); };
 function fitBoard(){
   if (!G) return;
-  const st = $('#stage'), cs = getComputedStyle(st);
+  const st = stage, cs = getComputedStyle(st);
   const aw = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
   const ah = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 28;
   if (aw <= 0 || ah <= 0) return;
-  CS = Math.max(14, Math.min(64, Math.floor(Math.min(aw / G.cols, ah / G.rows))));
+  fitCS = Math.max(14, Math.min(64, Math.floor(Math.min(aw / G.cols, ah / G.rows))));
+  // Prototype: never smaller than the chosen cell (or the pinch zoom); a board that does not fit scrolls.
+  CS = PROTO ? Math.min(64, Math.max(fitCS, G.zoomCS || proto.cell)) : fitCS;
   const W = CS * G.cols, H = CS * G.rows;
-  board.style.width = W + 'px'; board.style.height = H + 'px'; board.style.setProperty('--cs', CS + 'px');
+  sizeBoard();
   const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(W * dpr), ph = Math.round(H * dpr);
   if (fxc.width !== pw || fxc.height !== ph){ fxc.width = pw; fxc.height = ph; mask.width = pw; mask.height = ph; }
   fctx.setTransform(dpr, 0, 0, dpr, 0, 0); mctx.setTransform(dpr, 0, 0, dpr, 0, 0); fxW = W; fxH = H;
   const k = `${G.artKey}|${pw}|${ph}`;
   if (k !== paintedKey){ pic.width = pw; pic.height = ph; paintArt(pctx, pw, ph, G.art); paintedKey = k; }
+  if (PROTO && !G.placed){ G.placed = true; stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2; stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2; }
   if (G.tut) tutPlace();
+  edges();
+}
+const edges = () => protoEdges(stage, board, G);
+// Prototype: an option changed in pause or settings.
+export function protoRefit(){ if (G){ G.zoomCS = null; G.placed = false; fitBoard(); } }
+// Prototype: scroll so these cells (a hint and the numbers that prove it) are in view. Returns how long it takes.
+function scrollToCells(list){
+  if (!PROTO || !list.length) return 0;
+  const xs = list.map(i => i % G.cols), ys = list.map(i => Math.floor(i / G.cols));
+  const x0 = Math.min(...xs) * CS, x1 = (Math.max(...xs) + 1) * CS, y0 = Math.min(...ys) * CS, y1 = (Math.max(...ys) + 1) * CS;
+  const b = board.getBoundingClientRect(), r = stage.getBoundingClientRect(), m = 10;
+  if (b.left + x0 >= r.left + m && b.left + x1 <= r.right - m && b.top + y0 >= r.top + m && b.top + y1 <= r.bottom - m) return 0;
+  stage.scrollTo({left:stage.scrollLeft + b.left + (x0 + x1) / 2 - (r.left + r.width / 2), top:stage.scrollTop + b.top + (y0 + y1) / 2 - (r.top + r.height / 2), behavior:reduceMotion ? 'auto' : 'smooth'});
+  return reduceMotion ? 0 : 450;
+}
+// Prototype: before the brush, the whole board comes into view so the whole picture shows. Returns how long it takes.
+function zoomToFit(){
+  if (!PROTO || CS <= fitCS) return 0;
+  const fr = $('#stage .frame'), a = fr.getBoundingClientRect();
+  G.zoomCS = fitCS; fitBoard();
+  if (reduceMotion) return 0;
+  const b = fr.getBoundingClientRect();
+  fr.style.transformOrigin = '0 0'; fr.style.transition = 'none';
+  fr.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`;
+  void fr.offsetWidth; fr.style.transition = 'transform .55s cubic-bezier(.3,0,.2,1)'; fr.style.transform = '';
+  later(600, () => { fr.style.transition = ''; fr.style.transformOrigin = ''; edges(); });   // while it shrinks the board still counts as wider
+  return 650;
 }
 new ResizeObserver(() => fitBoard()).observe($('#stage'));
 /* =========================================================
@@ -245,9 +279,16 @@ export function useHint(){
   }
   if (G.free > 0) G.free--; else { save.hints--; persist(); }
   G.hintsUsed++; act(); hinting = true; sHint(); updateHUD();
+  const wait = scrollToCells([i, ...(ded ? ded.proof : [])]);
+  if (wait) later(wait, () => spotlight(i, ded)); else spotlight(i, ded);
+}
+function spotlight(i, ded){
   const s = session, [tx, ty] = cellXY(i), W = fxW, H = fxH, spot = document.createElement('div'); spot.className = 'spot'; board.appendChild(spot);
-  const dur = reduceMotion ? 0 : 700, t0 = performance.now(), R0 = Math.max(W, H), R1 = CS * .75;
-  const draw = k => { const e = 1 - Math.pow(1 - k, 3), x = W / 2 + (tx - W / 2) * e, y = H / 2 + (ty - H / 2) * e, R = R0 + (R1 - R0) * e;
+  // The light starts from the middle of what is on screen: the whole board, or in the prototype its visible part.
+  let cx = W / 2, cy = H / 2, R0 = Math.max(W, H);
+  if (PROTO){ const b = board.getBoundingClientRect(), r = stage.getBoundingClientRect(); cx = r.left + r.width / 2 - b.left; cy = r.top + r.height / 2 - b.top; R0 = Math.max(r.width, r.height); }
+  const dur = reduceMotion ? 0 : 700, t0 = performance.now(), R1 = CS * .75;
+  const draw = k => { const e = 1 - Math.pow(1 - k, 3), x = cx + (tx - cx) * e, y = cy + (ty - cy) * e, R = R0 + (R1 - R0) * e;
     spot.style.background = `radial-gradient(circle at ${x}px ${y}px, rgba(24,17,44,0) 0, rgba(24,17,44,0) ${R}px, rgba(24,17,44,${(.55 * e).toFixed(2)}) ${R * 1.6 + 6}px)`; };
   const land = () => {
     const marks = (ded ? ded.proof : []).map(p => { const [px, py] = cellXY(p), m = document.createElement('div'); m.className = 'proof'; Object.assign(m.style, {left:(px - CS / 2) + 'px', top:(py - CS / 2) + 'px', width:CS + 'px', height:CS + 'px'}); board.appendChild(m); return m; });
@@ -334,7 +375,7 @@ function tutEnd(){
   if (!G.over){ say('Отлично! Дальше сами'); confetti(40, 'top'); }
 }
 addEventListener('resize', () => { if (G && G.tut) requestAnimationFrame(tutPlace); });
-function after(){ if (!G.over) updateNumbers(); updateHUD(); checkWin(); if (G.tut) tutUpdate(); }
+function after(){ if (!G.over) updateNumbers(); updateHUD(); checkWin(); if (G.tut) tutUpdate(); if (PROTO) edges(); }
 function updateNumbers(){
   const {fade, rings} = G.eff;
   for (let i = 0; i < G.N; i++){
@@ -413,9 +454,13 @@ export function win(){
   save.coins += reward;   // stars, streak and coins saved now in one write, shown when the reward coins fly in
   persist();
   say('Картина проявляется…', true);
-  const dur = brushReveal();
-  later(dur, () => { musicDuck(3); sWin(); fxWin(); });
-  later(dur + 1300, () => { say('', true); openWin({stars, reward, cup}); });
+  const show = () => {
+    const dur = brushReveal();
+    later(dur, () => { musicDuck(3); sWin(); fxWin(); });
+    later(dur + 1300, () => { say('', true); openWin({stars, reward, cup}); });
+  };
+  const zoom = zoomToFit();
+  if (zoom) later(zoom, show); else show();
 }
 // The streak burns when a new level is lost or abandoned; buying a life restores it.
 export const streakAtStake = () => G && G.kind === 'level' && G.fresh && G.started && save.streak > 0;
@@ -496,6 +541,7 @@ let pressIdx = -1, pressTimer = 0, longFired = false, peeked = [];
 const idxOf = e => { const c = e.target.closest && e.target.closest('.cell'); return c ? +c.dataset.i : -1; };
 grid.addEventListener('contextmenu', e => e.preventDefault());
 grid.addEventListener('pointerdown', e => {
+  if (PROTO && protoDown(e)) return;
   const i = idxOf(e); if (i < 0 || hinting) return;
   if (e.button === 2){ e.preventDefault(); act(); if (G.st[i] === 1 && G.adj[i]) chord(i); else toggleFlag(i); return; }
   if (e.button !== 0) return;
@@ -505,6 +551,7 @@ grid.addEventListener('pointerdown', e => {
 grid.addEventListener('pointerup', e => {
   clearTimeout(pressTimer);
   if (e.button !== 0) return;
+  if (PROTO && protoUp()){ pressIdx = -1; return; }
   const i = idxOf(e);
   if (longFired){ longFired = false; pressIdx = -1; return; }
   if (i >= 0 && i === pressIdx) primary(i);
@@ -519,5 +566,45 @@ grid.addEventListener('pointerover', e => {
   if (i < 0 || !G || G.over || !G.eff.rings || G.st[i] !== 1 || !G.adj[i]) return;
   peeked = NB[i].filter(y => G.st[y] === 0); peeked.forEach(y => cells[y].classList.add('peek'));
 });
+/* Prototype input (?dev&scroll): a finger that moves more than 10 px scrolls and opens nothing, a long press
+   is cancelled by moving, two fingers pinch the cell size between «whole board» and «big», a mouse drags the board. */
+let drag = null, pinch = null, pinchEnd = 0;
+const cancelPress = () => { clearTimeout(pressTimer); pressIdx = -1; };
+// true: this press is not a tap (a second finger, or during a pinch)
+function protoDown(e){
+  if (!e.isPrimary || pinch){ cancelPress(); return true; }
+  drag = {x:e.clientX, y:e.clientY, sl:stage.scrollLeft, st:stage.scrollTop, mouse:e.pointerType === 'mouse', moved:false};
+  return false;
+}
+const protoUp = () => !!pinch || performance.now() - pinchEnd < 300 || !!(drag && drag.moved);
+if (PROTO){
+  addEventListener('pointermove', e => {
+    if (!drag || !e.isPrimary) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 10){ drag.moved = true; cancelPress(); }
+    if (drag.moved && drag.mouse){ stage.scrollLeft = drag.sl - dx; stage.scrollTop = drag.st - dy; }
+  });
+  addEventListener('pointerup', () => { setTimeout(() => { drag = null; }); });
+  grid.addEventListener('pointercancel', () => { drag = null; });
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  stage.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2 || !proto.pinch || !G) return;
+    cancelPress(); const [mx, my] = mid(e.touches), b = board.getBoundingClientRect();
+    pinch = {d0:dist(e.touches), cs0:CS, fx:(mx - b.left) / CS, fy:(my - b.top) / CS};
+  }, {passive:true});
+  stage.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const [mx, my] = mid(e.touches);
+    CS = Math.max(fitCS, Math.min(52, pinch.cs0 * dist(e.touches) / pinch.d0)); sizeBoard();   // pictures stretch until the fingers lift
+    const b = board.getBoundingClientRect(); stage.scrollLeft += b.left - (mx - pinch.fx * CS); stage.scrollTop += b.top - (my - pinch.fy * CS);
+    edges(); if (G.tut) tutPlace();
+  }, {passive:false});
+  const pinchStop = e => { if (!pinch || e.touches.length >= 2) return; pinch = null; pinchEnd = performance.now(); G.zoomCS = Math.round(CS); fitBoard(); };
+  stage.addEventListener('touchend', pinchStop); stage.addEventListener('touchcancel', pinchStop);
+  stage.addEventListener('scroll', () => { edges(); if (G && G.tut) tutPlace(); }, {passive:true});
+  addEventListener('resize', () => requestAnimationFrame(edges));
+}
 // Debug: the board must follow the classic rule everywhere. Returns a list of problems (empty = fine).
 export function checkBoard(){ return E.checkBoard(G.grid, G.mine, G.adj, G.started ? G.first : -1, [...G.given]); }

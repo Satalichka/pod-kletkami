@@ -1,5 +1,6 @@
 /* «Под клетками» — game settings on top of src/levels.js: screen fit, dates, boosters, cups, tips, prices, chest. */
 import * as L from '../levels.js';
+import {PROTO} from './util.js';
 
 export const LEVELS = L.LEVELS;
 /* =========================================================
@@ -8,7 +9,8 @@ export const LEVELS = L.LEVELS;
 export const TIER_NAMES = ['', 'Сложный уровень', 'Очень сложный уровень'];
 export const gnum = L.gnum;
 // The level as designed (src/levels.js), fitted to the screen.
-export const levelCfg = (ch, lvl) => fitToScreen(L.levelCfg(ch, lvl));
+// In the big-board prototype (?dev&scroll) the level keeps its designed size: the board scrolls instead.
+export const levelCfg = (ch, lvl) => PROTO ? withCoins(L.levelCfg(ch, lvl)) : fitToScreen(L.levelCfg(ch, lvl));
 // On small screens shrink the board so every cell stays at least ~30px for a finger
 function fitToScreen(c){
   const dens = c.dens;

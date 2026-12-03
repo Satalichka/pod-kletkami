@@ -194,6 +194,34 @@ PLAYER = '''async () => { ''' + SLEEP + SAVED + '''
   if (saved().unlockAll !== true) bad.push('the dev switch was dropped from the save');
   return bad; }'''
 
+# The big-board prototype (?dev&scroll, src/app/proto.js) on a touch phone: real touches through CDP.
+CELL_AT = """(free) => { const G = __pk.G, s = document.querySelector('#stage').getBoundingClientRect();
+  for (let i = 0; i < G.N; i++){ if (G.st[i] !== 0) continue; const r = document.querySelectorAll('#grid .cell')[i].getBoundingClientRect();
+    if (r.left > s.left + 40 && r.right < s.right - 80 && r.top > s.top + 40 && r.bottom < s.bottom - 100) return [i, r.left + r.width / 2, r.top + r.height / 2]; } return null; }"""
+async def proto_checks(browser, url):
+    ctx = await browser.new_context(viewport={'width': 375, 'height': 812}, has_touch=True, is_mobile=True)
+    page = await ctx.new_page(); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
+    await page.goto(url + '&scroll'); await page.evaluate(FRESH + "localStorage.setItem('pk3-progress', '{\"0-1\":3}');"); await page.reload(); await page.wait_for_timeout(1200)
+    await page.evaluate("__pk.startLevel(2, 12, [], 4242)"); await page.wait_for_timeout(600)
+    cdp = await ctx.new_cdp_session(page); bad = []
+    async def touch(x, y, moves=(), hold=0):
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+        for mx, my in moves: await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': mx, 'y': my}]}); await page.wait_for_timeout(16)
+        if hold: await page.wait_for_timeout(hold)
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await page.wait_for_timeout(400)
+    g = await page.evaluate("() => { const s = document.querySelector('#stage'), G = __pk.G; return [G.cols, G.rows, s.scrollWidth > s.clientWidth, parseFloat(getComputedStyle(document.querySelector('#board')).getPropertyValue('--cs'))]; }")
+    if g[:2] != [16, 20] or not g[2] or g[3] < 34: bad.append(f'level 36: {g[0]}x{g[1]}, scrolls {g[2]}, cell {g[3]}')
+    i, x, y = await page.evaluate(CELL_AT); await touch(x, y); await page.wait_for_timeout(1200)
+    if not await page.evaluate('__pk.G.started'): bad.append('a tap did not open the board')
+    i, x, y = await page.evaluate(CELL_AT); await touch(x, y, [(x + 6 * k, y + 4 * k) for k in range(1, 11)])
+    if await page.evaluate(f'__pk.G.st[{i}]') != 0: bad.append('a drag opened or flagged a cell')
+    i, x, y = await page.evaluate(CELL_AT); await touch(x, y, hold=600)
+    if await page.evaluate(f'__pk.G.st[{i}]') != 2: bad.append('a long press did not put a flag')
+    await page.evaluate("__pk.win()"); await page.wait_for_timeout(900)
+    if await page.evaluate("() => { const s = document.querySelector('#stage'); return s.scrollWidth > s.clientWidth + 1 || s.scrollHeight > s.clientHeight + 1; }"): bad.append('the whole board is not in view before the brush')
+    await ctx.close()
+    return bad + [f'page error: {e}' for e in errors[:3]]
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -227,6 +255,8 @@ async def main():
             print(f"{'FAIL' if res else 'ok  '} [{vw}x{vh}] without ?dev: no debug tools" + (f": {res[:3]}" if res else ''))
             if errors: failed += 1; print(f'FAIL [{vw}x{vh}] page errors: {errors[:5]}')
             await page.close()
+        res = await proto_checks(browser, url); failed += bool(res)
+        print(f"{'FAIL' if res else 'ok  '} [375x812 touch] big-board prototype: scroll, tap, drag, long press, whole board at the win" + (f": {res[:3]}" if res else ''))
         await browser.close()
     same = len(set(daily.values())) == 1 and '' not in daily.values()
     failed += not same

@@ -5,7 +5,10 @@ import * as E from '../engine.js';
 export const $ = s => document.querySelector(s);
 export const $$ = s => [...document.querySelectorAll(s)];
 // Debug tools (the block in settings, window.__pk, «all levels open») only with ?dev in the address: index.html?dev
-export const DEV = new URLSearchParams(location.search).has('dev');
+const params = new URLSearchParams(location.search);
+export const DEV = params.has('dev');
+// Prototype of a big scrolling board on a phone (src/app/proto.js): index.html?dev&scroll
+export const PROTO = DEV && params.has('scroll');
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
