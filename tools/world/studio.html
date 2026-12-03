@@ -192,9 +192,16 @@ window.renderScene = async (sc, opts = {}) => {
   const scene = new THREE.Scene(), PPU = sc.ppu || 2, root = new THREE.Group(); scene.add(root); root.scale.setScalar(K);
   const parts = [];
   for (const d of (sc.decals || [])){ const g = decal(d); root.add(g); parts.push(g); }
-  for (const it of items){ const o = await inst(it); root.add(o); parts.push(o); }
+  const spins = [], smokes = [];   // moving parts (rendered apart, the map turns them) and chimney tops
+  for (const it of items){ const o = await inst(it); root.add(o); parts.push(o);
+    const model = o.children[0].children[0];
+    if (it.spin) model.traverse(n => { if (!spins.some(s => s.node === n) && n.name.toLowerCase().includes(it.spin.node) && !(n.parent && n.parent.name.toLowerCase().includes(it.spin.node))) spins.push({node:n, axis:new THREE.Vector3(...(it.spin.axis || [0, 0, 1]))}); });
+    for (const p of (it.smoke || [])) smokes.push({model, p:new THREE.Vector3(...p)}); }
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root, true);
+  // the base picture without them: moving parts go to layer 1, which the main camera does not see (hiding the node
+  // instead would hide nothing under it, but a parent mesh hidden would take its moving child along)
+  for (const s of spins) s.node.traverse(n => { n.layers.set(1 + spins.indexOf(s)); n.receiveShadow = false; });   // no shadow turning with it
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({opacity:.2})); ground.receiveShadow = true; ground.position.y = .01; scene.add(ground);
   scene.add(new THREE.HemisphereLight(0xfffbe8, 0x6f6658, 1.5));
   const dir = new THREE.Vector3(.45, .62, 1).normalize();
@@ -213,13 +220,34 @@ window.renderScene = async (sc, opts = {}) => {
   renderer.setSize(W, H); renderer.render(scene, cam);
   const org = new THREE.Vector3(0, 0, 0).project(cam), ax = (org.x + 1) / 2 * W, ay = (1 - org.y) / 2 * H;
   const png = renderer.domElement.toDataURL('image/png');
-  renderer.setSize(R, R); renderer.shadowMap.enabled = false;
   const px = v => { const q = v.clone().project(cam); return [+((q.x + 1) / 2 * W).toFixed(1), +((1 - q.y) / 2 * H).toFixed(1)]; };
+  // A spinning part (a windmill's sails) is flat: rendered once face-on, the map turns it in 2D and maps it onto the
+  // view with one affine matrix (an ortho camera keeps a plane affine). spin: {file, o: its axle in output px,
+  // size: the square picture in px, m: [a, b, c, d] from face-on px to output px}.
+  const spinMeta = [];
+  ground.visible = false;
+  for (const [i, s] of spins.entries()){
+    scene.traverse(n => { if (n.isLight) n.layers.enable(1 + i); });
+    const O = s.node.getWorldPosition(new THREE.Vector3()), N = s.axis.clone().transformDirection(s.node.matrixWorld).normalize();
+    const U = new THREE.Vector3(0, 1, 0).cross(N).normalize(), V = N.clone().cross(U).normalize();
+    let rad = 0; s.node.traverse(n => { if (!n.isMesh) return; const pa = n.geometry.attributes.position, v = new THREE.Vector3();
+      for (let k = 0; k < pa.count; k++){ v.fromBufferAttribute(pa, k).applyMatrix4(n.matrixWorld).sub(O); rad = Math.max(rad, Math.hypot(v.dot(U), v.dot(V))); } });
+    rad += 2; const S = Math.ceil(rad * 2 * PPU);
+    const fc = new THREE.OrthographicCamera(-rad, rad, rad, -rad, .1, 10000); fc.layers.set(1 + i); fc.up.copy(V); fc.position.copy(O).addScaledVector(N, 3000); fc.lookAt(O); fc.updateMatrixWorld(true);
+    renderer.setSize(S, S); renderer.render(scene, fc);
+    const file = sc.name + '__spin' + i;
+    await fetch('/save', {method:'POST', body:JSON.stringify({name:file, png:renderer.domElement.toDataURL('image/png')})});
+    const o = px(O), pu = px(O.clone().add(U)), pv = px(O.clone().sub(V));
+    spinMeta.push({file, o, size:S, m:[(pu[0] - o[0]) / PPU, (pu[1] - o[1]) / PPU, (pv[0] - o[0]) / PPU, (pv[1] - o[1]) / PPU].map(v => +v.toFixed(4))});
+  }
+  ground.visible = true;
+  renderer.setSize(R, R); renderer.shadowMap.enabled = false;
   const foot = parts.map(o => { const b = new THREE.Box3().setFromObject(o, true);
     return [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].flatMap(([x, z]) => px(new THREE.Vector3(x, 0, z))); });
   const pt = p => px(new THREE.Vector3(p[0] * K, 0, p[1] * K));
   meta[sc.name] = {w:W, h:H, ax:+ax.toFixed(1), ay:+ay.toFixed(1), ppu:PPU, items:items.length, foot,
-    door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt)};
+    door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt), spin:spinMeta,
+    smoke: smokes.map(({model, p}) => px(model.localToWorld(p.clone())))};
   await fetch('/save', {method:'POST', body:JSON.stringify({name:sc.name, png})});
   await fetch('/meta', {method:'POST', body:JSON.stringify({file:'meta_scenes_' + sc.name, data:meta[sc.name]})});
   return meta[sc.name];

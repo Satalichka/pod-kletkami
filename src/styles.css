@@ -105,6 +105,27 @@ button.dwell:active{transform:translateY(1px)}
 .map{position:relative;width:100%}
 .map canvas.region{position:absolute;left:0;width:100%;display:block}
 .map svg.path{position:absolute;left:0;top:0;width:100%;pointer-events:none}
+/* what moves on the map (map.js, layoutFx): each item animates only with .on (near the screen), never on a hidden screen */
+.map-fx{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+.map-fx > div{position:absolute;width:0;height:0}
+.map-fx i{position:absolute;display:block}
+.fx-spin{transform-origin:0 0}
+.fx-spin img{position:absolute;max-width:none;animation:fxSpin 14s linear infinite}
+@keyframes fxSpin{to{transform:rotate(-360deg)}}
+.fx-smoke i{left:-8px;top:-8px;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle, #fff 0 30%, rgba(222,226,230,.85) 48%, rgba(222,226,230,0) 70%);opacity:0;animation:fxSmoke 4.4s linear infinite;animation-delay:var(--d)}
+.fx-smoke i:nth-child(2){animation-delay:calc(var(--d) - 1.47s)}
+.fx-smoke i:nth-child(3){animation-delay:calc(var(--d) - 2.93s)}
+@keyframes fxSmoke{0%{transform:translate(0,2px) scale(.45);opacity:0}10%{opacity:.95}60%{opacity:.7}100%{transform:translate(16px,-56px) scale(2.6);opacity:0}}
+.fx-ripple i{left:-13px;top:-5px;width:26px;height:10px;border-radius:50%;border:1.5px solid rgba(255,255,255,.8);box-sizing:border-box;opacity:0;animation:fxRipple 3s ease-out infinite;animation-delay:var(--d)}
+.fx-ripple i:nth-child(2){animation-delay:calc(var(--d) - 1.5s)}
+@keyframes fxRipple{0%{transform:scale(.3);opacity:0}15%{opacity:.9}100%{transform:scale(1.5);opacity:0}}
+.fx-glint{width:0;height:0}
+.fx-glint::before{content:"";position:absolute;left:calc(var(--w) / -2);top:-2px;width:var(--w);height:5px;border-top:2px solid rgba(255,255,255,.85);border-radius:50%;opacity:0;animation:fxGlint 5s ease-in-out infinite paused;animation-delay:var(--d)}
+@keyframes fxGlint{0%{opacity:0;transform:translateX(-3px)}45%,55%{opacity:.9}100%{opacity:0;transform:translateX(4px)}}
+.map-fx > div i,.map-fx > div img,.fx-glint::before{animation-play-state:paused}
+.map-fx > .on i,.map-fx > .on img,.fx-glint.on::before{animation-play-state:running}
+.screen:not(.active) .map-fx *,.screen:not(.active) .map-fx *::before{animation-play-state:paused}
+@media (prefers-reduced-motion: reduce){.fx-spin img{animation:none}}
 .map-top{position:absolute;z-index:5;top:12px;left:max(12px, env(safe-area-inset-left, 0px));right:max(12px, env(safe-area-inset-right, 0px));display:flex;align-items:center;gap:8px}
 .map-top > *{flex-shrink:0}
 .map-top .grow{flex:1;min-width:0}

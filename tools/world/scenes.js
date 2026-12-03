@@ -194,3 +194,10 @@ for (const [k, [src, door, wet]] of Object.entries(WIDE)){
   const S = SCENES.find(s => s.name === src);
   MAP_SCENES.push({name:'w_' + k, door, wet, items:S.items, decals:(S.decals || []).filter(d => d.type !== 'path')});
 }
+// Moving bits of the KayKit buildings (iteration 5), added to every item of that model: spin — a flat part the map
+// turns (node name, its axle in the node's own axes), smoke — chimney tops in the model's own units (found from the
+// meshes: the highest small column of home_A and home_B; tavern and lumbermill have no chimney).
+const BFX = {windmill:{spin:{node:'fan', axis:[0, 0, 1]}}, home_A:{smoke:[[0, .95, -.35]]}, home_B:{smoke:[[.14, 1.3, -.42]]}};
+for (const S of [...SCENES, ...MAP_SCENES]) for (const it of S.items){
+  const m = /building_(\w+?)_(red|blue|yellow|green)\.gltf$/.exec(it.src || ''); if (m && BFX[m[1]]) Object.assign(it, BFX[m[1]]);
+}

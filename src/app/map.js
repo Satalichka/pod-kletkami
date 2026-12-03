@@ -124,7 +124,7 @@ function placeScenes(occ, road, river, nodes, dist, items){
         const rx = near.reduce((a, p) => Math.abs(p.y - Y) < Math.abs(a.y - Y) ? p : a, near[0]).x;
         for (let X = Math.max(C, Math.ceil((rx - 300) / C) * C); X < Math.min(mapW, rx + 300); X += step) tryAt(X, Y);
       }
-      for (const {X, Y} of top.sort((a, b) => a.score - b.score).slice(0, 4)) for (let dx = -step + C; dx < step; dx += C) for (let dy = -step + C; dy < step; dy += C) if (dx || dy) tryAt(X + dx, Y + dy);
+      for (const {X, Y} of top.sort((a, b) => a.score - b.score).slice(0, 2)) for (let dx = -step + C; dx < step; dx += C) for (let dy = -step + C; dy < step; dy += C) if (dx || dy) tryAt(X + dx, Y + dy);
     }
     return best;
   };
@@ -346,8 +346,44 @@ function paintRegions(){
     const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
   }
 }
+// What moves on the map (iteration 5): a windmill's sails, chimney smoke, rings on the water by a pier, glints on the
+// river. DOM over the painted chunks, CSS animations of transform and opacity only; an item animates only near the
+// screen (class on, set on scroll) and never while the map screen is hidden (styles.css). With reduced motion the
+// sails stand still and the rest is left out.
+let fxEl = null, fxItems = [], fxRange = '';
+function layoutFx(){
+  if (fxEl) fxEl.remove(); fxItems = []; fxRange = '';
+  if (!spritesLoaded) return;
+  fxEl = document.createElement('div'); fxEl.className = 'map-fx'; fxEl.setAttribute('aria-hidden', 'true');
+  const r = mulberry32(911);
+  const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y}); return e; };
+  for (const it of SCENE.items){
+    const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; if (!m) continue;
+    const fx = m.fx || {};
+    for (const s of fx.spin || []){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;
+      const z = s.size / 2, [a, b, c, d] = s.m;   // the face-on picture, turned, then laid onto the view
+      add('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img src="${im.src}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`); }
+    if (reduceMotion) continue;
+    for (const [dx, dy] of fx.smoke || []) add('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
+    if (m.wet) for (const [dx, dy] of m.wet) add('fx-ripple', it.x + dx, it.y + dy + 2, '<i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
+  }
+  if (!reduceMotion) for (let i = 4; i < SCENE.river.length; i += 9 + Math.floor(r() * 6)){
+    const p = SCENE.river[i], q = SCENE.river[Math.min(SCENE.river.length - 1, i + 1)];
+    if (SCENE.road.some(t => Math.abs(t.y - p.y) < 46 && Math.abs(t.x - p.x) < 60)) continue;   // not on a bridge
+    const ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, o = (r() - .5) * 28;
+    add('fx-glint', p.x + Math.cos(ang) * o, p.y + Math.sin(ang) * o, '', `--d:${(-r() * 5).toFixed(2)}s;--w:${(8 + r() * 8).toFixed(0)}px`);
+  }
+  $('#map').appendChild(fxEl); fxView();
+}
+function fxView(){
+  const sc = $('#mapScroll'), y0 = sc.scrollTop - 250, y1 = sc.scrollTop + sc.clientHeight + 250, key = Math.round(y0 / 100) + ':' + Math.round(y1 / 100);
+  if (key === fxRange) return; fxRange = key;
+  for (const {e, y} of fxItems) e.classList.toggle('on', y > y0 && y < y1);
+}
+let fxRaf = 0;
+$('#mapScroll').addEventListener('scroll', () => { if (!fxRaf) fxRaf = requestAnimationFrame(() => { fxRaf = 0; fxView(); }); }, {passive:true});
 function layoutMap(w){
-  mapW = w; buildScene(); paintRegions();
+  mapW = w; buildScene(); paintRegions(); layoutFx();
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){ const {x, y} = nodePos(ch, l), b = nodeEls[key(ch, l)]; b.style.left = x + 'px'; b.style.top = y + 'px'; }
 }
 function renderNode(ch, l, cur){
