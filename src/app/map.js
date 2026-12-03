@@ -8,7 +8,7 @@ import {closePopup, tintKit} from './ui.js';
 import {endSession, later} from './session.js';
 import {G, hideNudge, tutPlace} from './game.js';
 import {I} from './icons.js';
-import {IMG, SET, SPR, spritesLoaded} from './sprites.js';
+import {IMG, SET, SPR, WIDE_MIN, spritesLoaded} from './sprites.js';
 import {SCN} from './scene-data.js';
 import {REGIONS} from './world.js';
 import {musicChapter, sClick} from './audio.js';
@@ -77,7 +77,7 @@ function occupancy(W, road, river, nodes){
   const any = (x0, y0, x1, y1, bits) => { for (let y = y0; y <= y1 + C - 1; y += C) for (let x = x0; x <= x1 + C - 1; x += C) if (at(Math.min(x, x1), Math.min(y, y1)) & bits) return true; return false; };
   for (const p of road) mark(p.x, p.y, 32, 32, ROAD_BIT);   // the road is 60 px wide with its edge
   for (const p of river){ mark(p.x, p.y, 46, 46, BANK_BIT); mark(p.x, p.y, 22, 22, WATER_BIT); }
-  for (const n of nodes) mark(n.x, n.y + 4, 46, 42, NODE_BIT);   // the button with its wooden side
+  for (const n of nodes) mark(n.x, n.y + 4, 54, 46, NODE_BIT);   // the button with its wooden side, and a little air
   return {at, mark, any};
 }
 const cellsOf = {};   // scene name → {body, foot}: flat [dx, dy, …] lists of cell centres from the anchor
@@ -93,9 +93,12 @@ function sceneCells(name){
 function placeScenes(occ, road, river, nodes, dist, items){
   const C = SCENE_CELL, placed = [], paths = [];
   const nodeY = g => nodes[Math.min(nodes.length, Math.max(1, g)) - 1].y;
+  const loaded = k => IMG['scene_' + k] && IMG['scene_' + k].naturalWidth;
   for (const R of REGIONS) for (const sp of R.scenes){
-    const m = SCN[sp.name]; if (!m) continue;
-    const cells = sceneCells(sp.name), bank = sp.at === 'bank';
+    // on a wide map the fuller version, once its picture is here; some scenes exist only wide
+    const key = mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && loaded(sp.name + '_wide') ? sp.name + '_wide' : sp.name, m = SCN[key];
+    if (!m || (sp.minW && mapW < sp.minW)) continue;
+    const cells = sceneCells(key), bank = sp.at === 'bank';
     const fits = (X, Y) => {
       const B = cells.body, F = cells.foot;
       for (let i = 0; i < B.length; i += 2) if (occ.at(X + B[i], Y + B[i + 1]) & (ROAD_BIT | NODE_BIT | SCN_BIT | OUT_BIT)) return false;
@@ -112,7 +115,8 @@ function placeScenes(occ, road, river, nodes, dist, items){
       const g0 = sp.levels[0] - wide, g1 = sp.levels[1] + wide, yTop = nodeY(g1) - 20, yBot = nodeY(g0) + 50, yMid = (nodeY(sp.levels[0]) + nodeY(sp.levels[1])) / 2;
       const near = road.filter(p => p.y > yTop - 400 && p.y < yBot + 400);   // only this stretch of road matters
       const tryAt = (X, Y) => { if (Y < yTop || Y > yBot || !fits(X, Y)) return;
-        const d = m.door ? dist(near, X + m.door[0], Y + m.door[1], 400) : 75, score = Math.abs(d - 75) + Math.abs(Y - yMid) * .25;
+        // a scene with a door wants it about 75 px from the road; a doorless one (nature) stands about 170 px away
+        const d = m.door ? dist(near, X + m.door[0], Y + m.door[1], 400) : dist(near, X, Y, 400), score = Math.abs(d - (m.door ? 75 : 170)) + Math.abs(Y - yMid) * .25;
         if (!best || score < best.score) best = {X, Y, score}; };
       // every other cell first, then the cells around the best of those
       for (let Y = Math.ceil(yTop / C) * C; Y <= yBot; Y += 2 * C){
@@ -126,8 +130,8 @@ function placeScenes(occ, road, river, nodes, dist, items){
     const {X, Y} = best, path = m.door && scenePath(occ, road, river, nodes, dist, X + m.door[0], Y + m.door[1]);
     const B = cells.body; for (let i = 0; i < B.length; i += 2) occ.mark(X + B[i] + C / 2, Y + B[i + 1] + C / 2, C * .6, C * .6, SCN_BIT);
     if (path){ paths.push(path); for (const p of path) occ.mark(p.x, p.y, 8, 8, PATH_BIT); }
-    items.push({name:'scene_' + sp.name, x:X, y:Y, s:.5});
-    placed.push({name:sp.name, x:X, y:Y, path:!!path});
+    items.push({name:'scene_' + key, x:X, y:Y, s:.5});
+    placed.push({name:key, x:X, y:Y, path:!!path});
   }
   return {placed, paths};
 }
@@ -136,7 +140,7 @@ function scenePath(occ, road, river, nodes, dist, sx, sy){
   let p = null, pd = 1e9;
   for (const q of road){ if (Math.abs(q.y - sy) > 160 || nodes.some(n => (n.x - q.x) ** 2 + (n.y - q.y) ** 2 < 44 * 44)) continue;
     const d = (q.x - sx) ** 2 + (q.y - sy) ** 2; if (d < pd){ pd = d; p = q; } }
-  if (!p || Math.sqrt(pd) > 150) return null;
+  if (!p || Math.sqrt(pd) > (mapW >= WIDE_MIN ? 230 : 150)) return null;   // a wide map has room for longer paths
   const L = Math.sqrt(pd) || 1, ex = p.x + (sx - p.x) / L * 20, ey = p.y + (sy - p.y) / L * 20;
   const mx = (sx + ex) / 2 + (ey - sy) * .18, my = (sy + ey) / 2 - (ex - sx) * .18, pts = [];
   for (let i = 0; i <= 24; i++){ const t = i / 24, u = 1 - t; pts.push({x:u * u * sx + 2 * u * t * mx + t * t * ex, y:u * u * sy + 2 * u * t * my + t * t * ey}); }
@@ -214,7 +218,8 @@ function buildScene(){
   for (let i = 0; i < totalH / 55; i++){
     const x = r() * W, y = 40 + r() * (totalH - 80), S = SET[chapterPick(y, r)];
     if (!free(x, y, 46, 42) || isTaken(x, y, 10)) continue;
-    add(pick(r, S.small), x, y, .3 + r() * .12, 10);
+    const nm = pick(r, S.small);   // flowers (nat_*) are rendered bigger than the bushes: about half the scale
+    add(nm, x, y, (.3 + r() * .12) * (nm.startsWith('nat_') ? .55 : 1), 10);
   }
   items.sort((a, b) => a.y - b.y);
   SCENE = {road, river, bridgeSegs, items, nodes, paths:scenes.paths, placed:scenes.placed};

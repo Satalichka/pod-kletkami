@@ -6,9 +6,12 @@ const HEX = A + 'hex/Assets/gltf/', HB = (c, n) => `${HEX}buildings/${c}/buildin
 const KF = n => `${A}k_fantasy-town-kit_2.0/Models/GLB format/${n}.glb`, KN = n => `${A}k_nature-kit/Models/GLTF format/${n}.glb`, KW = n => `${A}k_watercraft-pack/Models/GLB format/${n}.glb`;
 const FO = n => `${A}forest/KayKit_Forest_Nature_Pack_1.0_FREE/Assets/gltf/${n}_Color1.gltf`, RES = n => `${A}res/KayKit_ResourceBits_1.0_FREE/Assets/gltf/${n}.gltf`;
 const SNM = n => `${A}snm/glTF/${n}.gltf`, FP = n => `${A}fpm/Exports/glTF/${n}.gltf`;
-const CPM = n => ({src:`${A}mprops/Fbx/${n}.fbx`, tex:`${A}mprops/tex.png`}), CPS = n => ({src:`${A}shrubs/fbx/_${n}.fbx`, tex:`${A}shrubs/texture/Ekfs_bush_map.png`});
+// colour fitting to the map (picked on a test sheet next to KayKit, iteration 2): Craftpix props are muted and dark,
+// haystacks go golden like the KayKit roofs, wood goes lighter and warmer; Ultimate Nature wheat is near black without it
+const HAY = {h:.01, s:1.5, l:1.3}, WOOD = {s:1.35, l:1.2}, WHEAT = {h:.01, s:1.7, l:2};
+const CPM = n => ({src:`${A}mprops/Fbx/${n}.fbx`, tex:`${A}mprops/tex.png`, adj:n.startsWith('Haystack') ? HAY : WOOD}), CPS = n => ({src:`${A}shrubs/fbx/_${n}.fbx`, tex:`${A}shrubs/texture/Ekfs_bush_map.png`});
 const FARM = n => ({src:`${A}farm/FBX/${n}.fbx`, matte:true, anim:{clip:'Idle', t:.1}, kind:'animal'}), WILD = n => ({src:`${A}wild/fbx/unity/${n}.fbx`, tex:`${A}wild/texture/wild_animals_map.png`, kind:'animal'});
-const UNP = n => ({src:`${A}unp/FBX/${n}.fbx`, matte:true});
+const UNP = n => ({src:`${A}unp/FBX/${n}.fbx`, matte:true, ...(n === 'Wheat' ? {adj:WHEAT} : {})});
 const CH = n => `${A}adv/KayKit_Adventurers_2.0_FREE/Characters/gltf/${n}.glb`, AN = f => `${A}anim/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium/Rig_Medium_${f}.glb`;
 const AXE = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/axe_1handed.gltf`, STAFF = `${A}adv/KayKit_Adventurers_2.0_FREE/Assets/gltf/staff.gltf`;
 // villagers: KayKit Adventurers with the hero gear hidden and a work pose from KayKit Character Animations
@@ -36,6 +39,8 @@ function fence(x0, z0, x1, z1, src = KF('fence'), seg = 16, rot0 = 90){
 }
 const grid = (x0, z0, nx, nz, dx, dz, f) => { const o = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) o.push(f(x0 + i * dx + (j % 2) * dx * .5, z0 + j * dz, i, j)); return o; };
 const VEG = {adj:{s:1.25, l:1.35}};   // Kenney Nature Kit is dark teal: lift it to the map's light
+// a wheat field: stalks close together, each turned its own way, so it reads as a field and not as single sticks
+const wheat = (x0, z0, w, d, h = 14) => grid(x0, z0, Math.round(w / 7), Math.round(d / 6), 7, 6, (x, z, i, j) => ({...UNP('Wheat'), h:h - ((i * 7 + j * 3) % 4), x, z, rotY:(i * 47 + j * 83) % 360}));
 export const SCENES = [
  {name:'sc_yard_a', title:'Жилой двор · A', items:[
    {src:HB('red', 'home_A'), h:78, x:0, z:0},
@@ -60,7 +65,7 @@ export const SCENES = [
  ], decals:[{type:'soil', x:66, z:20, w:76, d:48, rows:3, color:0x9A6A3E, rowColor:0x6E4526, r:5}, {type:'path', pts:[[-30, 16], [-24, 50], [-10, 84]], w:12, ...PATH}]},
  {name:'sc_mill_a', title:'Мельница и поле', items:[
    {src:HB('yellow', 'windmill'), h:104, x:20, z:-10},
-   ...grid(-128, 2, 6, 5, 13, 12, (x, z) => ({...UNP('Wheat'), h:16, x, z})),
+   ...wheat(-134, -2, 84, 62, 16),
    ...fence(-142, -12, -142, 66, KF('fence')), ...fence(-142, 66, -46, 66, KF('fence')),
    {src:HP('sack'), h:9, x:56, z:40}, {src:HP('sack'), h:9, x:66, z:46}, {src:HP('sack'), h:8, x:60, z:30},
    {src:KF('cart'), w:30, h:undefined, x:92, z:28, rotY:-30}, {src:HP('barrel'), h:11, x:82, z:50},
@@ -122,7 +127,7 @@ export const SCENES = [
 ];
 // Compact versions for the phone map (≈160×130 CSS px): same assets, fewer pieces. Paths to the road are drawn
 // by the map itself, so a scene only says where its door is (door: [x, z]).
-const W8 = (x, z, nx, nz) => grid(x, z, nx, nz, 13, 12, (x, z) => ({...UNP('Wheat'), h:15, x, z}));
+const W8 = (x, z, nx, nz) => wheat(x - 4, z - 4, nx * 13, nz * 12);
 export const MAP_SCENES = [
  {name:'m_pasture', door:[0, 40], items:[
    ...fence(-58, -22, 58, -22), ...fence(58, -22, 58, 34), ...fence(-58, 34, 58, 34), ...fence(-58, -22, -58, 34),
@@ -161,3 +166,15 @@ export const MAP_SCENES = [
    {src:HP('wheelbarrow'), h:12, x:-38, z:38, rotY:-30}, {src:RES('Wood_Log_A'), h:6, x:-6, z:56, rotY:20}],
    decals:[{type:'pad', x:6, z:30, w:120, d:52, color:0xC9A06A, r:18, th:.5}]},
 ];
+// Wide versions for maps 600 px and wider (the map picks <name>_wide there): the full scenes above, without their
+// drawn paths (the map draws the path to the road from the door). farm, glade and edge exist only wide: on a phone
+// there is no room, and the map's own trees already make the quiet stretches between scenes.
+const WIDE = {
+  pasture:['sc_pasture_a', [0, 60]], mill:['sc_mill_a', [22, 22]], fish:['sc_fish_a', [4, 10], [[4, 66], [-36, 80]]],
+  yard_a:['sc_yard_a', [2, 18]], square:['sc_square_a', [0, 70]], yard_b:['sc_yard_b', [-30, 16]], lumber:['sc_lumber_a', [-14, 4]],
+  farm:['sc_farm_a', [-70, 6]], glade:['sc_nature_a'], edge:['sc_nature_b'],
+};
+for (const [k, [src, door, wet]] of Object.entries(WIDE)){
+  const S = SCENES.find(s => s.name === src);
+  MAP_SCENES.push({name:'w_' + k, door, wet, items:S.items, decals:(S.decals || []).filter(d => d.type !== 'path')});
+}

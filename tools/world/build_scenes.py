@@ -2,7 +2,7 @@
 
     python3 tools/world/build_scenes.py                    # all scenes, without people and animals
     python3 tools/world/build_scenes.py --with person      # people in (kinds: person, animal)
-    python3 tools/world/build_scenes.py m_mill m_fish      # only these
+    python3 tools/world/build_scenes.py m_mill w_mill      # only these (m_ compact, w_ wide)
 
 Needs the packs unpacked in assets-src/ (see tools/world/README.md) and three.js from jsdelivr (network).
 Writes sprites/scene_<name>.png (2 px per CSS px) and src/app/scene-data.js: per scene its size and anchor, the door
@@ -71,7 +71,7 @@ def process(name, png, meta):
             hist = img.crop((x0, y0, x1, y1)).histogram()
             return hist[255] >= need * (x1 - x0) * (y1 - y0)
         return f
-    key = name[2:] if name.startswith('m_') else name
+    key = name[2:] if name.startswith('m_') else name[2:] + '_wide' if name.startswith('w_') else name
     im.save(ROOT / 'sprites' / f'scene_{key}.png', optimize=True)
     css = lambda p: [round((p[0] - meta['ax']) / ppu, 1), round((p[1] - meta['ay']) / ppu, 1)]
     return key, {'w': im.width, 'h': im.height, 'ax': round(ax, 1), 'ay': round(ay, 1),
