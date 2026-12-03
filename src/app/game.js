@@ -309,7 +309,8 @@ function spotlight(i, ded){
     spot.style.background = `radial-gradient(circle at ${x}px ${y}px, rgba(24,17,44,0) 0, rgba(24,17,44,0) ${R}px, rgba(24,17,44,${(.55 * e).toFixed(2)}) ${R * 1.6 + 6}px)`; };
   const land = () => {
     const marks = (ded ? ded.proof : []).map(p => { const [px, py] = cellXY(p), m = document.createElement('div'); m.className = 'proof'; Object.assign(m.style, {left:(px - CS / 2) + 'px', top:(py - CS / 2) + 'px', width:CS + 'px', height:CS + 'px'}); board.appendChild(m); return m; });
-    say(!ded ? 'Эту клетку можно открыть' : ded.kind === 'done' ? 'У этой цифры все кляксы уже найдены' : 'Сравните эти две цифры', true);
+    // One plain line whatever the proof (author, 3 Dec): the player paid for an open cell, not a lesson; the gold frames show the proof.
+    say('Здесь чисто — открываю', true);
     later(reduceMotion ? 0 : 1600, () => { marks.forEach(m => m.remove()); say('', true); spot.style.transition = 'opacity .3s'; spot.style.opacity = '0'; setTimeout(() => spot.remove(), 320);
       hinting = false; if (!G.over && G.st[i] === HIDDEN){ showOpened(floodReveal(i)); after(); } });
   };
@@ -356,7 +357,7 @@ function tutUpdate(){
   T.marks = T.step === 'tool-flag' || T.step === 'flag' ? [T.num] : T.step === 'start' ? [] : T.proof;
   $('.msg-slot').classList.add('tall'); $('#msg').classList.add('tut');
   if (T.step === 'tool-flag' && T.hidN > 1){ say(`Закрытых соседей у этой цифры столько же, сколько клякс, значит, все они кляксы. Включите «Отметить»`, true); tutPlace(); return; }
-  say(T.step === 'open' && T.kind === 'pair' ? 'Сравните две подсвеченные цифры: эта клетка безопасна. Откройте её' : TUT_TEXT[T.step], true);
+  say(T.step === 'open' && T.kind === 'pair' ? 'Здесь чисто. Откройте эту клетку' : TUT_TEXT[T.step], true);
   tutPlace();
 }
 export function tutPlace(){
