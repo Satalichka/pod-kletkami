@@ -10,11 +10,13 @@ export const SPR = {"tree_1_a":{"w":137,"h":190,"ax":68.5,"ay":162.7},"tree_1_a_
 // versions are for maps 600 px and wider: a phone does not download them, and the map uses one only once it has loaded.
 export const WIDE_MIN = 600;
 const WIDE_MAP = typeof window !== 'undefined' && window.innerWidth >= WIDE_MIN;
+const EXT = {};   // sprites that are not PNG
 for (const k in SCN){ const m = SCN[k]; SPR['scene_' + k] = {w:m.w, h:m.h, ax:m.ax, ay:m.ay};
-  for (const s of (m.fx && m.fx.spin) || []) SPR[s.img] = {w:s.size, h:s.size, ax:s.size / 2, ay:s.size / 2}; }   // a windmill's sails, turned by the map
+  for (const s of (m.fx && m.fx.spin) || []) SPR[s.img] = {w:s.size, h:s.size, ax:s.size / 2, ay:s.size / 2};   // a windmill's sails, turned by the map
+  for (const s of (m.fx && m.fx.live) || []) for (const k of [s.img, ...(s.walk ? [s.walk.img] : [])]){ SPR[k] = {w:s.w * s.n, h:s.h, ax:0, ay:0}; EXT[k] = 'webp'; } }   // people and animals: strips of frames (a walker: one each way)
 export const IMG = {};
 export let spritesLoaded = false;
-function sprite(name){ if (!IMG[name]){ const im = new Image(); im.decoding = 'async'; im.src = 'sprites/' + name + '.png'; IMG[name] = im; } return IMG[name]; }
+function sprite(name){ if (!IMG[name]){ const im = new Image(); im.decoding = 'async'; im.src = 'sprites/' + name + '.' + (EXT[name] || 'png'); IMG[name] = im; } return IMG[name]; }
 function loadSprites(names){ return Promise.all(names.map(n => { const im = sprite(n); return im.complete && im.naturalWidth ? true : new Promise(r => { im.onload = () => r(true); im.onerror = () => r(false); }); })); }
 // Loads every map sprite; the map draws them once most have arrived.
 export const loadAllSprites = () => loadSprites(ALL_SPRITES).then(ok => (spritesLoaded = ok.filter(Boolean).length > ALL_SPRITES.length * .8));
@@ -28,4 +30,4 @@ export const SET = [
   {trees:[...tv(TREES, 'dusk'), 'tree_bare_1_a_dusk', 'tree_bare_2_a_dusk', 'h_tree_dead_night'], bushes:tv(BUSHES, 'dusk'), rocks:['rock_1_a_dusk','rock_1_e_dusk','rock_3_d_dusk'], small:['h_jack_orange','h_jack_yellow','h_gravemarker_night','bush_3_a_dusk'],
    hero:['h_crypt_night','b_church_blue_night','b_home_b_red_night','h_arch_gate_night'], props:['h_grave_a_night','h_gravestone_night','h_fence_night','h_jack_orange','p_barrel_night','b_well_blue_night'], lamp:'h_post_lantern_night'}
 ];
-const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...((SCN[k].fx && SCN[k].fx.spin) || []).map(s => s.img)])])];
+const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...[...((SCN[k].fx && SCN[k].fx.spin) || []), ...((SCN[k].fx && SCN[k].fx.live) || [])].flatMap(s => [s.img, ...(s.walk ? [s.walk.img] : [])])])])];

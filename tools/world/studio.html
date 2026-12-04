@@ -126,6 +126,27 @@ function recloth(orig, cloth){
     const c = hsl2rgb(r.to.h / 360, Math.min(1, s * (r.to.s ?? 1)), Math.min(.95, l * (r.to.l ?? 1))); a[i] = c[0] * 255; a[i + 1] = c[1] * 255; a[i + 2] = c[2] * 255; }
   cx.putImageData(D, 0, 0); const t = orig.clone(); t.source = new THREE.Source(cv); t.needsUpdate = true; clothCache.set(key, t); return t;   // own source: a clone shares the pixels
 }
+// Quaternius farm animals move their legs by IK: the clips key the foot targets (…Foot<L|R>, children of root, the
+// hooves are skinned to them), not the leg bones, so without a solver the hooves fly off and the legs stretch. A small
+// CCD solver here, after every pose: the tip …LowLeg<S>_end (not a skin bone, so three's CCDIKSolver cannot take it)
+// reaches for the foot through …LowLeg<S> and …UpLeg<S>.
+function legIK(obj){
+  const by = {}, chains = []; obj.traverse(n => { by[n.name] = n; });
+  for (const end of ['Front', 'Back']) for (const side of ['L', 'R']){
+    const c = ['Foot', 'LowLeg', 'UpLeg'].map(k => by[end + k + side]), tip = by[end + 'LowLeg' + side + '_end'];
+    if (c.every(Boolean) && tip) chains.push({target:c[0], tip, links:[c[1], c[2]]});
+  }
+  if (!chains.length) return null;
+  const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+  return {update(){
+    for (const {target, tip, links} of chains) for (let it = 0; it < 12; it++) for (const L of links){
+      const lp = L.getWorldPosition(V()), e = tip.getWorldPosition(V()).sub(lp).normalize(), t = target.getWorldPosition(V()).sub(lp).normalize();
+      const ang = Math.acos(Math.min(1, Math.max(-1, e.dot(t)))); if (ang < 1e-4) continue;
+      const q = Q().setFromUnitVectors(e, t), lw = L.getWorldQuaternion(Q()), pw = L.parent.getWorldQuaternion(Q()).invert();
+      L.quaternion.copy(pw.multiply(q.multiply(lw))); L.updateMatrixWorld(true);
+    }
+  }};
+}
 async function inst(it){
   const map = it.tex ? await texFor(it) : null;
   if (!modelCache[it.src]) modelCache[it.src] = await loadAny(it.src);
@@ -147,7 +168,8 @@ async function inst(it){
     if (a.rot) part.rotation.set(...a.rot.map(v => v * Math.PI / 180)); if (a.scale !== undefined) part.scale.setScalar(a.scale); part.traverse(o => { if (o.isMesh) o.castShadow = true; }); bone.add(part); }
   const holder = new THREE.Group(); holder.add(obj);
   if (it.anim){ const all = it.anim.file ? await clipsOf(it.anim.file) : clips; const clip = all.find(c => c.name === it.anim.clip) || all.find(c => c.name.toLowerCase().includes(it.anim.clip.toLowerCase()));
-    if (clip){ const mx = new THREE.AnimationMixer(obj); mx.clipAction(clip).play(); mx.setTime((it.anim.t || 0) * clip.duration); } }
+    if (clip){ const mx = new THREE.AnimationMixer(obj), ik = legIK(obj); mx.clipAction(clip).play(); mx.setTime((it.anim.t || 0) * clip.duration); obj.updateMatrixWorld(true); if (ik) ik.update();
+      holder.userData.anim = {mx, clip, all, ik, t:(it.anim.t || 0) * clip.duration}; } }
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const k = it.h ? it.h / size.y : (it.w ? it.w / Math.max(size.x, size.z) : 1);
@@ -155,6 +177,7 @@ async function inst(it){
   const outer = new THREE.Group(); outer.add(holder); holder.scale.setScalar(k);
   holder.rotation.y = 0; outer.rotation.y = (it.rotY || 0) * Math.PI / 180; outer.position.set(it.x || 0, it.y || 0, it.z || 0);
   if (it.tilt) outer.rotation.z = it.tilt * Math.PI / 180;
+  outer.userData.anim = holder.userData.anim;
   return outer;
 }
 function decal(d){
@@ -192,8 +215,9 @@ window.renderScene = async (sc, opts = {}) => {
   const scene = new THREE.Scene(), PPU = sc.ppu || 2, root = new THREE.Group(); scene.add(root); root.scale.setScalar(K);
   const parts = [];
   for (const d of (sc.decals || [])){ const g = decal(d); root.add(g); parts.push(g); }
-  const spins = [], smokes = [];   // moving parts (rendered apart, the map turns them) and chimney tops
+  const spins = [], smokes = [], actors = [];   // moving parts (rendered apart, the map turns them), chimney tops, people and animals that play their clip
   for (const it of items){ const o = await inst(it); root.add(o); parts.push(o);
+    if (opts.live && opts.live[it.kind] && o.userData.anim) actors.push({o, it, L:{...opts.live[it.kind], ...it.live}});   // an item may add its own rule (live:{seq})
     const model = o.children[0].children[0];
     if (it.spin) model.traverse(n => { if (!spins.some(s => s.node === n) && n.name.toLowerCase().includes(it.spin.node) && !(n.parent && n.parent.name.toLowerCase().includes(it.spin.node))) spins.push({node:n, axis:new THREE.Vector3(...(it.spin.axis || [0, 0, 1]))}); });
     for (const p of (it.smoke || [])) smokes.push({model, p:new THREE.Vector3(...p)}); }
@@ -202,6 +226,13 @@ window.renderScene = async (sc, opts = {}) => {
   // the base picture without them: moving parts go to layer 1, which the main camera does not see (hiding the node
   // instead would hide nothing under it, but a parent mesh hidden would take its moving child along)
   for (const s of spins) s.node.traverse(n => { n.layers.set(1 + spins.indexOf(s)); n.receiveShadow = false; });   // no shadow turning with it
+  // people and animals that move are left out of the base picture too, but still cast their shadow there: three.js
+  // casts shadows only from what the main camera's layers see, so in the base render they stay on layer 0 drawing
+  // nothing (no colour, no depth); for their own frames they move to layer 10 + j
+  const mats = n => Array.isArray(n.material) ? n.material : [n.material];
+  const ghost = on => actors.forEach(a => a.o.traverse(n => { if (n.isMesh) mats(n).forEach(m => { m.colorWrite = !on; m.depthWrite = !on; }); }));
+  actors.forEach((a, j) => a.o.traverse(n => { n.layers.set(10 + j); n.layers.enable(0); if (a.it.walk) n.castShadow = false; }));   // a walker's shadow goes with her frames
+  ghost(true);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({opacity:.2})); ground.receiveShadow = true; ground.position.y = .01; scene.add(ground);
   scene.add(new THREE.HemisphereLight(0xfffbe8, 0x6f6658, 1.5));
   const dir = new THREE.Vector3(.45, .62, 1).normalize();
@@ -240,13 +271,64 @@ window.renderScene = async (sc, opts = {}) => {
     const o = px(O), pu = px(O.clone().add(U)), pv = px(O.clone().sub(V));
     spinMeta.push({file, o, size:S, m:[(pu[0] - o[0]) / PPU, (pu[1] - o[1]) / PPU, (pv[0] - o[0]) / PPU, (pv[1] - o[1]) / PPU].map(v => +v.toFixed(4))});
   }
+  // People and animals: a strip of frames of their clip each, rendered where they stand with the rest of the scene
+  // as depth only (first pass), so whatever stands in front of them still hides them. live: {file, x, y: the frame's
+  // top-left in output px, w, h, n frames, dur seconds}.
+  const liveMeta = [], occl = [];
+  ghost(false); actors.forEach(a => a.o.traverse(n => n.layers.disable(0)));
+  root.traverse(n => { if (n.isMesh && n.layers.mask === 1) occl.push(n); });
+  for (const [j, a] of actors.entries()){
+    scene.traverse(n => { if (n.isLight) n.layers.enable(10 + j); });
+    // What each frame shows, [clip, time]. L: {fps} — the item's own clip as a loop; {fps, seq: [[clip, from, to], …]} —
+    // pieces of clips one after another (from/to as parts of the clip, to < from plays it backwards); a walker plays
+    // its walk.clip as a loop. dur: the whole strip at fps.
+    const {mx, clip, all, t, ik} = a.o.userData.anim, L = a.L, fps = L.fps || 10, walk = a.it.walk;
+    const find = name => all.find(c => c.name === name) || all.find(c => c.name.toLowerCase().endsWith(name.toLowerCase())) || clip;
+    const times = [];
+    const loop = c => { const k = Math.max(6, Math.min(32, Math.round(c.duration * fps))); for (let f = 0; f < k; f++) times.push([c, f / k * c.duration]); };
+    if (walk) loop(walk.clip ? find(walk.clip) : clip);
+    else if (L.seq) for (const [name, from, to] of L.seq){ const c = find(name), k = Math.max(2, Math.round(Math.abs(to - from) * c.duration * fps));
+      for (let f = 0; f < k; f++) times.push([c, (from + (to - from) * f / k) * c.duration]); }
+    else loop(clip);
+    const n = times.length, dur = n / fps;
+    let cur = clip; const pose = ([c, tt]) => { if (c !== cur){ mx.stopAllAction(); mx.clipAction(c).play(); cur = c; } mx.setTime(tt); if (ik){ a.o.updateMatrixWorld(true); ik.update(); } };
+    const bb = new THREE.Box3().setFromObject(a.o, true); let fx0 = 1e9, fx1 = -1e9, fy0 = 1e9, fy1 = -1e9;
+    for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]){ const q = px(new THREE.Vector3(cx, cy, cz)); fx0 = Math.min(fx0, q[0]); fx1 = Math.max(fx1, q[0]); fy0 = Math.min(fy0, q[1]); fy1 = Math.max(fy1, q[1]); }
+    const mw = (fx1 - fx0) * .35 + 8, mh = (fy1 - fy0) * .6 + 8;   // room for the clip to reach past the still pose
+    const rx = Math.floor(fx0 - mw), ry = Math.floor(fy0 - mh), rw = Math.ceil(fx1 + mw) - rx, rh = Math.ceil(fy1 + 6) - ry;
+    // a walker (it.walk = {to: [x, z]}) goes there and back across open ground: a strip facing each way, no occluders
+    const w0 = root.localToWorld(new THREE.Vector3(a.it.x || 0, 0, a.it.z || 0)), w1 = walk && root.localToWorld(new THREE.Vector3(walk.to[0], 0, walk.to[1]));
+    const strips = [];
+    for (const dir of walk ? [0, 1] : [0]){
+      if (walk){ const d = (dir ? w0.clone().sub(w1) : w1.clone().sub(w0)); a.o.rotation.y = Math.atan2(d.x, d.z); }
+      if (walk){ a.o.traverse(n => { if (n.isMesh) n.castShadow = true; }); ground.visible = true; ground.layers.set(10 + j); }
+      const strip = document.createElement('canvas'); strip.width = rw * n; strip.height = rh; const sx = strip.getContext('2d');
+      cam.setViewOffset(W, H, rx, ry, rw, rh); renderer.setSize(rw, rh);
+      for (let f = 0; f < n; f++){
+        pose(times[f]); root.updateMatrixWorld(true);
+        renderer.clear();
+        if (!walk){ for (const o of occl) mats(o).forEach(m => m.colorWrite = false);
+          cam.layers.set(0); renderer.autoClear = true; renderer.render(scene, cam);
+          for (const o of occl) mats(o).forEach(m => m.colorWrite = true); }
+        cam.layers.set(10 + j); renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true;
+        sx.drawImage(renderer.domElement, f * rw, 0);
+      }
+      if (walk){ ground.visible = false; ground.layers.set(0); }
+      const file = sc.name + '__live' + j + (dir ? 'b' : '');
+      await fetch('/save', {method:'POST', body:JSON.stringify({name:file, png:strip.toDataURL('image/png')})});
+      strips.push(file);
+    }
+    pose([clip, t]); cam.clearViewOffset(); cam.layers.set(0);
+    const wk = walk && (() => { const p0 = px(w0), p1 = px(w1); return {dx:+(p1[0] - p0[0]).toFixed(1), dy:+(p1[1] - p0[1]).toFixed(1), back:strips[1], t:+(w0.distanceTo(w1) / (walk.speed || .6 * Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / times.length * fps)).toFixed(2)}; })();   // about .6 body length a step cycle
+    liveMeta.push({file:strips[0], x:rx, y:ry, w:rw, h:rh, n, dur:+dur.toFixed(3), kind:a.it.kind, ...(wk ? {walk:wk} : {})});
+  }
   ground.visible = true;
   renderer.setSize(R, R); renderer.shadowMap.enabled = false;
   const foot = parts.map(o => { const b = new THREE.Box3().setFromObject(o, true);
     return [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].flatMap(([x, z]) => px(new THREE.Vector3(x, 0, z))); });
   const pt = p => px(new THREE.Vector3(p[0] * K, 0, p[1] * K));
   meta[sc.name] = {w:W, h:H, ax:+ax.toFixed(1), ay:+ay.toFixed(1), ppu:PPU, items:items.length, foot,
-    door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt), spin:spinMeta,
+    door: sc.door ? pt(sc.door) : null, wet: (sc.wet || []).map(pt), spin:spinMeta, live:liveMeta,
     smoke: smokes.map(({model, p}) => px(model.localToWorld(p.clone())))};
   await fetch('/save', {method:'POST', body:JSON.stringify({name:sc.name, png})});
   await fetch('/meta', {method:'POST', body:JSON.stringify({file:'meta_scenes_' + sc.name, data:meta[sc.name]})});

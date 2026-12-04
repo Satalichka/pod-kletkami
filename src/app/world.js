@@ -14,6 +14,7 @@ export const REGIONS = [
     {name:'square', levels:[8, 9]},
     {name:'yard_b', levels:[10, 11]},
     {name:'lumber', levels:[12, 13]},
+    {name:'coop', levels:[12, 13]},   // hens and ducks, at the top of the village next to the forest of chapter 2
     // only on wide maps (600 px and up), placed after the rest: a farm, and two quiet stretches of nature
     {name:'farm', levels:[2, 3], minW:600},
     {name:'glade', levels:[4, 6], minW:600},

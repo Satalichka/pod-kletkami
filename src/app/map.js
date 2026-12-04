@@ -346,17 +346,36 @@ function paintRegions(){
     const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
   }
 }
-// What moves on the map (iteration 5): a windmill's sails, chimney smoke, rings on the water by a pier, glints on the
-// river. DOM over the painted chunks, CSS animations of transform and opacity only; an item animates only near the
+// What moves on the map (iterations 5–6): a windmill's sails, people and animals at their work, chimney smoke, rings
+// on the water by a pier, glints on the river. DOM over the painted chunks, CSS animations of transform and opacity only; an item animates only near the
 // screen (class on, set on scroll) and never while the map screen is hidden (styles.css). With reduced motion the
-// sails stand still and the rest is left out.
+// sails, people and animals stand still and the rest is left out.
 let fxEl = null, fxItems = [], fxRange = '';
+// is (x, y) on the scene drawn by map item o (its body mask)? Smoke does not rise into the scene behind a chimney.
+function sceneHit(o, x, y){
+  if (!o.name.startsWith('scene_')) return false;
+  const B = sceneCells(o.name.slice(6)).body, h = SCENE_CELL / 2;
+  for (let i = 0; i < B.length; i += 2) if (Math.abs(o.x + B[i] - x) <= h && Math.abs(o.y + B[i + 1] - y) <= h) return true;
+  return false;
+}
 function layoutFx(){
   if (fxEl) fxEl.remove(); fxItems = []; fxRange = '';
   if (!spritesLoaded) return;
   fxEl = document.createElement('div'); fxEl.className = 'map-fx'; fxEl.setAttribute('aria-hidden', 'true');
   const r = mulberry32(911);
   const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y}); return e; };
+  // people and animals of all scenes, the nearer (lower on screen) over the farther
+  const lives = SCENE.items.flatMap(it => { const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; return ((m && m.fx && m.fx.live) || []).map(s => ({it, s})); })
+    .sort((a, b) => (a.it.y + a.s.at[1] + a.s.h / 2) - (b.it.y + b.s.at[1] + b.s.h / 2));
+  for (const {it, s} of lives){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;   // a strip of frames
+    const w = s.w / 2, h = s.h / 2, dur = s.dur;
+    const vars = `--n:${s.n};--fw:${w}px;--t:${dur.toFixed(2)}s;--d:${(-r() * dur).toFixed(2)}s`, strip = src => `<img src="${src}" alt="" style="width:${w * s.n}px;height:${h}px">`;
+    const back = s.walk && IMG[s.walk.img];
+    if (back && back.naturalWidth && !reduceMotion)   // a walker: there with one strip, back with the other
+      add('fx-live fx-walk', it.x + s.at[0], it.y + s.at[1], `<div style="width:${w}px;height:${h}px">${strip(im.src)}</div><div style="width:${w}px;height:${h}px">${strip(back.src)}</div>`,
+        `${vars};--dx:${s.walk.dx}px;--dy:${s.walk.dy}px;--wt:${(s.walk.t * 2).toFixed(2)}s;--wd:${(-r() * s.walk.t * 2).toFixed(2)}s`);
+    else add('fx-live', it.x + s.at[0], it.y + s.at[1], strip(im.src), `width:${w}px;height:${h}px;` + vars);
+  }
   for (const it of SCENE.items){
     const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; if (!m) continue;
     const fx = m.fx || {};
@@ -364,7 +383,7 @@ function layoutFx(){
       const z = s.size / 2, [a, b, c, d] = s.m;   // the face-on picture, turned, then laid onto the view
       add('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img src="${im.src}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`); }
     if (reduceMotion) continue;
-    for (const [dx, dy] of fx.smoke || []) add('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
+    for (const [dx, dy] of fx.smoke || []) if (!SCENE.items.some(o => o !== it && sceneHit(o, it.x + dx + 8, it.y + dy - 18) || o !== it && sceneHit(o, it.x + dx + 12, it.y + dy - 34))) add('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
     if (m.wet) for (const [dx, dy] of m.wet) add('fx-ripple', it.x + dx, it.y + dy + 2, '<i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
   }
   if (!reduceMotion) for (let i = 4; i < SCENE.river.length; i += 9 + Math.floor(r() * 6)){
