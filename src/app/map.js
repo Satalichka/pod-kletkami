@@ -361,23 +361,57 @@ function sceneHit(o, x, y){
   for (let i = 0; i < B.length; i += 2) if (Math.abs(o.x + B[i] - x) <= h && Math.abs(o.y + B[i + 1] - y) <= h) return true;
   return false;
 }
+// A person or animal on the map (iteration 6). s (scene-data.js fx.live): its sheet (a row of frames per act and facing,
+// frames w × h CSS px, the ground point at ax, ay in a frame), acts [name, weight, [min s, max s]] ([0, 0]: once),
+// rows [act, facing, row, frames, seconds], the spots it may stand on (nodes, CSS px from the scene's anchor; the first
+// is where it starts) and the steps between them (edges [a, b, facing from a to b]; back is facing + 2), step: seconds a
+// step. It picks an act and keeps it a while, or (a roamer, now and then) walks 1–3 steps one way; only near the
+// screen and while the map is shown (elsewhere it waits where it is). Facings 0..3 are the four diagonals; a roamer
+// acts facing the viewer (0 or 3), so after a step away (1 or 2) it turns round.
+let fxTimers = new Set();
+const FRONT = [0, 0, 3, 3];
+function actor(e, s, r, sy){
+  const img = e.firstChild, n0 = s.nodes[0];
+  if (reduceMotion){ show(s.rows[0]); return; }
+  let node = 0, dir = s.home || 0;
+  const rowOf = (act, d) => s.rows.find(q => q[0] === act && q[1] === d) || s.rows.find(q => q[0] === act && q[1] === FRONT[d]) || s.rows.find(q => q[0] === act);
+  function show(q){ img.style.top = -q[2] * s.h + 'px'; e.style.setProperty('--n', q[3]); e.style.setProperty('--fw', s.w + 'px'); e.style.setProperty('--t', q[4] + 's');
+    img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; return q; }
+  const later = (f, sec) => { const t = setTimeout(() => { fxTimers.delete(t); f(); }, sec * 1000); fxTimers.add(t); };
+  const live = () => e.classList.contains('on') && $('#mapScreen').classList.contains('active') && !document.hidden;
+  const go = (j, d, then) => { const [x, y] = s.nodes[j], [cx, cy] = s.nodes[node], q = show(rowOf('walk', d));
+    e.style.zIndex = Math.round(sy + Math.max(y, cy)); e.style.transition = `transform ${s.step}s linear`;
+    e.style.transform = `translate(${(x - n0[0]).toFixed(1)}px,${(y - n0[1]).toFixed(1)}px)`; node = j; dir = d;
+    later(then, s.step); };
+  function next(){
+    if (!live()){ later(next, 2); return; }
+    const ways = s.edges.flatMap(([a, b, d]) => a === node ? [[b, d]] : b === node ? [[a, (d + 2) % 4]] : []);
+    if (ways.length && r() < .4){   // a walk: one way, 1–3 steps while the lattice goes on that way
+      const d = ways[Math.floor(r() * ways.length)][1]; let left = 1 + Math.floor(r() * 3);
+      const step = () => { const w = s.edges.flatMap(([a, b, dd]) => a === node && dd === d ? [b] : b === node && (dd + 2) % 4 === d ? [a] : []);
+        if (!w.length || !left--){ e.style.zIndex = Math.round(sy + s.nodes[node][1]); next(); return; }
+        go(w[0], d, step); };
+      step(); return; }
+    let k = r() * s.acts.reduce((t, a) => t + a[1], 0), act = s.acts[0];
+    for (const a of s.acts){ k -= a[1]; if (k < 0){ act = a; break; } }
+    const q = show(rowOf(act[0], dir)), [lo, hi] = act[2], dur = q[4];
+    dir = q[1]; later(next, hi ? Math.max(1, Math.round((lo + r() * (hi - lo)) / dur)) * dur : dur);
+  }
+  show(rowOf(s.acts[0][0], dir)); later(next, r() * 3);
+}
 function layoutFx(){
-  if (fxEl) fxEl.remove(); fxItems = []; fxRange = '';
+  if (fxEl) fxEl.remove(); fxItems = []; fxRange = ''; fxTimers.forEach(clearTimeout); fxTimers.clear();
   if (!spritesLoaded) return;
   fxEl = document.createElement('div'); fxEl.className = 'map-fx'; fxEl.setAttribute('aria-hidden', 'true');
   const r = mulberry32(911);
   const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y}); return e; };
-  // people and animals of all scenes, the nearer (lower on screen) over the farther
-  const lives = SCENE.items.flatMap(it => { const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; return ((m && m.fx && m.fx.live) || []).map(s => ({it, s})); })
-    .sort((a, b) => (a.it.y + a.s.at[1] + a.s.h / 2) - (b.it.y + b.s.at[1] + b.s.h / 2));
-  for (const {it, s} of lives){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;   // a strip of frames
-    const w = s.w / 2, h = s.h / 2, dur = s.dur;
-    const vars = `--n:${s.n};--fw:${w}px;--t:${dur.toFixed(2)}s;--d:${(-r() * dur).toFixed(2)}s`, strip = src => `<img src="${src}" alt="" style="width:${w * s.n}px;height:${h}px">`;
-    const back = s.walk && IMG[s.walk.img];
-    if (back && back.naturalWidth && !reduceMotion)   // a walker: there with one strip, back with the other
-      add('fx-live fx-walk', it.x + s.at[0], it.y + s.at[1], `<div style="width:${w}px;height:${h}px">${strip(im.src)}</div><div style="width:${w}px;height:${h}px">${strip(back.src)}</div>`,
-        `${vars};--dx:${s.walk.dx}px;--dy:${s.walk.dy}px;--wt:${(s.walk.t * 2).toFixed(2)}s;--wd:${(-r() * s.walk.t * 2).toFixed(2)}s`);
-    else add('fx-live', it.x + s.at[0], it.y + s.at[1], strip(im.src), `width:${w}px;height:${h}px;` + vars);
+  // people and animals of all scenes: each plays its acts in a random order, a roamer walks between them (actor below)
+  for (const it of SCENE.items){ const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)];
+    for (const s of (m && m.fx && m.fx.live) || []){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;
+      const [nx, ny] = s.nodes[0], e = add('fx-live', it.x + nx - s.ax, it.y + ny - s.ay,
+        `<img src="${im.src}" alt="" style="width:${im.naturalWidth / 2}px;height:${im.naturalHeight / 2}px">`, `width:${s.w}px;height:${s.h}px;z-index:${Math.round(it.y + ny)}`);
+      fxItems[fxItems.length - 1].y = it.y + ny;
+      actor(e, s, mulberry32(Math.round(it.x * 7 + it.y * 13 + nx * 3 + ny)), it.y); }
   }
   for (const it of SCENE.items){
     const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; if (!m) continue;

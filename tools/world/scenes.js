@@ -1,11 +1,14 @@
 // How big the scenes go on the map (build_scenes.py passes it to the studio): every compact scene ×compact, every wide
 // one ×wide, and people and animals in them bigger still, in place, so they read on a phone.
 export const SIZE = {compact:1.12, wide:1.35, person:1.5, animal:1.5};
-// How people and animals move on the map (iteration 6): each plays a strip of frames of its clips. People loop their
-// work clip (12 frames a second). The farm animals' Idle is only a slow sway, too small to see on the map, so they
-// stand a moment and hop (their Jump); the cow and the horse walk instead (walk: {to, clip}). Wild animals have no
-// clips and stand still.
-export const LIVE = {person:{fps:12}, animal:{fps:10, seq:[['Idle', 0, .2], ['Idle', .2, 0], ['Jump', 0, 1]]}};
+// How people and animals behave on the map (iteration 6): each has acts — pieces of its clips — and the map plays them
+// in a random order, each for a while (src/app/map.js); a roamer (roam: {area: [x0, z0, x1, z1]}) also walks there
+// between acts. act: [name, [[clip, from, to], …], weight, [min s, max s]] ([0, 0]: once; from = to: a still frame). The farm
+// animals' Idle is only a slow sway, too small to see, so they stand on one frame; sheep, pigs and the pug have no walk clip, so they hop from spot to spot (walk.hop);
+// the cow and the horse walk (roam.walk: {clip:'WalkSlow'}). Wild animals have no clips and stand still.
+export const ACT = (name, clips, w = 1, span = [0, 0]) => [name, clips.map(c => typeof c === 'string' ? [c, 0, 1] : c), w, span];
+export const LIVE = {person:{fps:10, walk:{clip:'Walking_A'}},
+  animal:{fps:8, acts:[ACT('stand', [['Idle', 0, 0]], 3, [3, 8]), ACT('hop', ['Jump'], 1)], walk:{clip:'Jump', hop:true}}};
 // Mini-scene library, stage 1 (medieval village). Rendered by studio.html; tools/world/build_scenes.py turns the
 // compact ones (MAP_SCENES) into map sprites. World unit = 1 CSS px of the phone map.
 // x → right on screen, z → down on screen (toward the viewer, foreshortened ×0.49). y = up.
@@ -40,19 +43,29 @@ const C = {
   miller:  [{from:STEEL, to:{h:40, s:.4, l:1.8}}],                           // Barbarian's grey-blue → floury beige
   woodcut: [{from:STEEL, to:{h:4, s:2.4, l:1.1}}],                           // → a red shirt
 };
-export const P = {
-  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.woman, anim:{file:AN('General'), clip:'Interact', t:.3}, live:{seq:[['PickUp', 0, 1], ['Interact', 0, 1]]}, h:22, ...o}),   // picks something up, works with it
-  womanWalk:(o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.walker, anim:{file:AN('MovementBasic'), clip:'Walking_A', t:.3}, h:22, ...o}),
-  feeder:  (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.feeder, anim:{file:AN('General'), clip:'Throw', t:.4}, live:{seq:[['Throw', 0, 1], ['Idle_B', 0, .3], ['Throw', 0, 1], ['PickUp', 0, 1]]}, h:22, ...o}),   // scatters grain, scoops more
+export const P = {   // anim.more: other clip files its acts and its walk come from
+  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.woman, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'Interact', t:.3},
+             live:{acts:[ACT('pick', ['PickUp'], 2), ACT('work', ['Interact'], 2, [2, 4]), ACT('idle', ['Idle_A'], 2, [2, 5])]}, h:22, ...o}),   // picks things up, works, rests
+  womanWalk:(o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.walker, anim:{file:AN('MovementBasic'), more:[AN('General'), AN('Simulation')], clip:'Walking_A', t:.3},
+             live:{acts:[ACT('idle', ['Idle_A'], 3, [2, 5]), ACT('look', ['Interact'], 1), ACT('wave', ['Waving'], 1)]}, h:22, ...o}),   // strolls about the square
+  feeder:  (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.feeder, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'Throw', t:.4},
+             live:{acts:[ACT('throw', ['Throw'], 3, [1.4, 4.2]), ACT('scoop', ['PickUp'], 1), ACT('idle', ['Idle_B'], 1, [2, 4])]}, h:22, ...o}),   // scatters grain, scoops more
   man:     (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('General'), clip:'Idle_A', t:.2}, h:22, ...o}),
-  merchant:(o = {}) => ({src:CH('Ranger'), hide:['quiver'], cloth:C.merchant, anim:{file:AN('Simulation'), clip:'Cheering', t:0}, live:{seq:[['Cheering', 0, 1], ['Waving', 0, 1]]}, h:22, ...o}),   // calls buyers to the stall
-  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Tools'), clip:'Digging', t:.35}, h:21, ...o}),
+  merchant:(o = {}) => ({src:CH('Ranger'), hide:['quiver'], cloth:C.merchant, anim:{file:AN('Simulation'), more:[AN('General')], clip:'Cheering', t:0},
+             live:{acts:[ACT('call', ['Cheering'], 2), ACT('wave', ['Waving'], 2), ACT('idle', ['Idle_A'], 2, [2, 5]), ACT('goods', ['Interact'], 1, [1.3, 2.6])]}, h:22, ...o}),   // calls buyers, sorts goods
+  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Tools'), more:[AN('General'), AN('MovementBasic')], clip:'Digging', t:.35},
+             live:{acts:[ACT('dig', ['Digging'], 3, [3, 7]), ACT('pick', ['PickUp'], 1), ACT('idle', ['Idle_A'], 1, [2, 4])]}, h:21, ...o}),
   youth:   (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Waving', t:.3}, h:20, ...o}),
   sitter:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Sit_Chair_Idle', t:.4}, h:17, ...o}),
-  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.miller, anim:{file:AN('General'), clip:'PickUp', t:0}, h:22, ...o}),   // lifts a sack, again and again
-  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.woodcut, anim:{file:AN('Tools'), clip:'Chopping', t:.35}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
-  fisher:  (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Tools'), clip:'Fishing_Cast', t:0}, live:{fps:10, seq:[['Fishing_Cast', 0, 1], ['Fishing_Idle', 0, 1], ['Fishing_Bite', 0, 1]]}, attach:[{bone:'handslotr', proc:'rod'}], h:22, ...o}),   // casts, waits, a bite
-  shepherd:(o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], cloth:C.shepherd, anim:{file:AN('Simulation'), clip:'Waving', t:0}, attach:[{bone:'handslotr', src:STAFF}], h:22, ...o}),   // waves to the player
+  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.miller, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'PickUp', t:0},
+             live:{acts:[ACT('lift', ['PickUp'], 3, [1.3, 4]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('use', ['Use_Item'], 1)]}, h:22, ...o}),   // carries sacks about
+  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.woodcut, anim:{file:AN('Tools'), more:[AN('General')], clip:'Chopping', t:.35},
+             live:{acts:[ACT('chop', ['Chopping'], 3, [3, 8]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('pick', ['PickUp'], 1)]}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
+  fisher:  (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Tools'), clip:'Fishing_Cast', t:0},
+             live:{acts:[ACT('wait', ['Fishing_Idle'], 3, [3, 9]), ACT('bite', ['Fishing_Bite', 'Fishing_Reeling'], 1), ACT('catch', ['Fishing_Catch', 'Fishing_Cast'], 1)]},
+             attach:[{bone:'handslotr', proc:'rod'}], h:22, ...o}),   // waits, a bite, reels in, casts again
+  shepherd:(o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], cloth:C.shepherd, anim:{file:AN('Simulation'), more:[AN('General'), AN('MovementBasic')], clip:'Waving', t:0},
+             live:{acts:[ACT('wave', ['Waving'], 1), ACT('idle', ['Idle_A'], 3, [2, 5])]}, attach:[{bone:'handslotr', src:STAFF}], h:22, ...o}),   // watches the flock, waves to the player
   guard:   (o = {}) => ({src:CH('Knight'), anim:{file:AN('General'), clip:'Idle_A', t:.2}, h:22, ...o}),
 };
 for (const k in P){ const f = P[k]; P[k] = o => ({...f(o), kind:'person'}); }   // kinds: a render can leave people or animals out
@@ -75,8 +88,8 @@ export const SCENES = [
    {...CPM('Bench'), h:6, x:-48, z:32},
    {src:SNM('Flower_3_Group'), h:11, x:-30, z:50}, {src:SNM('Flower_4_Group'), h:12, x:36, z:50}, {src:SNM('Flower_3_Group'), h:10, x:-66, z:50},
    {src:HP('barrel'), h:11, x:44, z:12},
-   P.woman({x:18, z:38, rotY:-25}),
-   {...FARM('Pug'), h:9, x:-20, z:46, rotY:60},
+   P.woman({x:56, z:32, rotY:-25, roam:{area:[24, 18, 88, 58]}}),
+   {...FARM('Pug'), h:9, x:-56, z:8, rotY:60, roam:{area:[-78, -20, -28, 44], step:10}},
    {src:FO('Tree_1_A'), h:82, x:-104, z:-34}, {src:FO('Bush_2_A'), h:18, x:94, z:46}, {src:FO('Bush_1_A'), h:16, x:-98, z:52},
  ], decals:[{type:'path', pts:[[2, 18], [4, 50], [14, 80], [34, 112]], w:12, ...PATH, taper:false}]},
  {name:'sc_yard_b', title:'Жилой двор · B (огород)', items:[
@@ -94,22 +107,22 @@ export const SCENES = [
    ...wheat(-134, -2, 84, 62, 16),
    ...fence(-142, -12, -142, 66, KF('fence')), ...fence(-142, 66, -46, 66, KF('fence')),
    {src:HP('sack'), h:9, x:56, z:40}, {src:HP('sack'), h:9, x:66, z:46}, {src:HP('sack'), h:8, x:60, z:30},
-   {src:KF('cart'), w:30, h:undefined, x:92, z:28, rotY:-30}, {...FARM('Horse'), h:20, x:122, z:8, rotY:-30, walk:{to:[116, -16], clip:'WalkSlow'}}, {src:HP('barrel'), h:11, x:82, z:50},
-   P.miller({x:34, z:52, rotY:-20}),
+   {src:KF('cart'), w:30, h:undefined, x:92, z:28, rotY:-30}, {...FARM('Horse'), h:20, x:122, z:8, rotY:-30, roam:{area:[100, -22, 128, 20], walk:{clip:'WalkSlow'}}}, {src:HP('barrel'), h:11, x:82, z:50},
+   P.miller({x:34, z:52, rotY:-20, roam:{area:[14, 40, 64, 66]}}),
    {src:FO('Bush_2_A'), h:16, x:-30, z:72},
  ], decals:[{type:'soil', x:-94, z:28, w:96, d:72, color:0xC89A52, r:8}, {type:'path', pts:[[22, 22], [30, 60], [46, 100]], w:12, ...PATH}]},
  {name:'sc_farm_a', title:'Ферма', items:[
    {src:HB('yellow', 'home_A'), h:74, x:-70, z:-16},
    {...CPM('Haystack_01'), h:22, x:30, z:-24}, {...CPM('Haystack_03'), h:18, x:54, z:-12}, {...CPM('Haystack_02'), h:20, x:12, z:-6},
    ...fence(4, 28, 80, 28, KF('fence')), ...fence(80, 28, 80, 82, KF('fence')), ...fence(4, 82, 80, 82, KF('fence')), ...fence(4, 28, 4, 82, KF('fence')),
-   {...FARM('Pig'), h:13, x:30, z:52, rotY:-40}, {...FARM('Pig'), h:12, x:58, z:64, rotY:50}, {...CPM('Trough'), w:20, x:44, z:38},
+   {...FARM('Pig'), h:13, x:30, z:52, rotY:-40, roam:{area:[12, 36, 74, 76]}}, {...FARM('Pig'), h:13, x:58, z:64, rotY:50, roam:{area:[12, 36, 74, 76]}}, {...CPM('Trough'), w:20, x:44, z:38},
    P.farmer({x:-30, z:52, rotY:30}), {src:HP('wheelbarrow'), h:13, x:-52, z:42, rotY:20},
    {src:FP('FarmCrate_Apple'), h:7, x:-12, z:30}, {src:FP('Barrel_Apples'), h:11, x:-26, z:20},
    {src:FO('Tree_3_A'), h:80, x:110, z:-30},
  ], decals:[{type:'pad', x:42, z:55, w:76, d:54, color:0xB58A55, r:8, th:.6}]},
  {name:'sc_pasture_a', title:'Пастбище за оградой', items:[
    ...fence(-90, -30, 90, -30, KF('fence')), ...fence(90, -30, 90, 60, KF('fence')), ...fence(-90, 60, 90, 60, KF('fence')), ...fence(-90, -30, -90, 60, KF('fence')),
-   {...FARM('Sheep'), h:15, x:-50, z:0, rotY:-40}, {...FARM('Sheep'), h:15, x:-20, z:22, rotY:40}, {...FARM('Sheep'), h:14, x:20, z:-6, rotY:150}, {...FARM('Cow'), h:20, x:50, z:30, rotY:-40, walk:{to:[54, -12], clip:'WalkSlow'}},
+   ...[[-50, 0, -40], [-20, 22, 40], [20, -6, 150]].map(([x, z, rotY]) => ({...FARM('Sheep'), h:15, x, z, rotY, roam:{area:[-80, -22, 80, 52]}})), {...FARM('Cow'), h:20, x:50, z:30, rotY:-40, roam:{area:[-80, -22, 80, 52], walk:{clip:'WalkSlow'}}},
    {...CPM('Trough'), w:22, x:-62, z:40},
    {src:FO('Tree_3_A'), h:84, x:108, z:-46}, {src:FO('Bush_1_A'), h:16, x:-108, z:66},
    P.shepherd({x:-110, z:20, rotY:40}),
@@ -119,7 +132,7 @@ export const SCENES = [
    {src:KF('fountain-round-detail'), w:40, x:0, z:20, adj:{s:.7, l:1.1}},
    {src:KF('stall-red'), h:28, x:-66, z:40, rotY:20}, {src:KF('stall-green'), h:28, x:72, z:30, rotY:-20},
    {src:HP('crate_long_A'), h:6, x:-46, z:60}, {src:HP('barrel'), h:10, x:-92, z:54}, {src:HP('crate_A_small'), h:8, x:96, z:50},
-   P.merchant({x:-60, z:62, rotY:-10}), P.womanWalk({x:34, z:66, rotY:-60, walk:{to:[-24, 74]}}),   // the square is the one scene with two people; she walks across it
+   P.merchant({x:-60, z:62, rotY:-10}), P.womanWalk({x:34, z:66, rotY:-60, roam:{area:[-40, 50, 92, 78]}}),   // the square is the one scene with two people; she strolls about it
    {src:KF('lantern'), h:26, x:-28, z:-8}, {src:KF('lantern'), h:26, x:36, z:-10},
  ], decals:[{type:'pad', x:0, z:16, w:220, d:110, color:0xE3CFA0, r:30, th:.5}]},
  {name:'sc_lumber_a', title:'Лесная мастерская', items:[
@@ -165,7 +178,7 @@ const W8 = (x, z, nx, nz) => wheat(x - 4, z - 4, nx * 13, nz * 12);
 export const MAP_SCENES = [
  {name:'m_pasture', door:[0, 40], items:[
    ...fence(-58, -22, 58, -22), ...fence(58, -22, 58, 34), ...fence(-58, 34, 58, 34), ...fence(-58, -22, -58, 34),
-   {...FARM('Sheep'), h:15, x:-30, z:-2, rotY:-40}, {...FARM('Sheep'), h:14, x:-6, z:18, rotY:40}, {...FARM('Sheep'), h:14, x:18, z:-8, rotY:150}, {...FARM('Cow'), h:19, x:40, z:18, rotY:-40, walk:{to:[16, 22], clip:'WalkSlow'}},
+   ...[[-30, -2, -40], [-6, 18, 40], [18, -8, 150]].map(([x, z, rotY]) => ({...FARM('Sheep'), h:14, x, z, rotY, roam:{area:[-46, -6, 46, 26]}})), {...FARM('Cow'), h:19, x:40, z:18, rotY:-40, roam:{area:[-46, -6, 46, 22], walk:{clip:'WalkSlow'}}},
    {...CPM('Trough'), w:18, x:-38, z:24}, {...CPM('Haystack_01'), h:20, x:76, z:-6}, {...CPM('Haystack_03'), h:15, x:84, z:12},
    P.shepherd({x:-74, z:16, rotY:40})]},
  {name:'m_mill', door:[4, 20], items:[
@@ -187,7 +200,7 @@ export const MAP_SCENES = [
    {src:HB('red', 'home_A'), h:76, x:0, z:0}, {src:HB('blue', 'well'), h:28, x:50, z:-6},
    ...fence(-60, -24, -60, 48), ...fence(-60, 48, -16, 48),
    {...CPM('Bench'), h:6, x:-38, z:28}, {src:SNM('Flower_3_Group'), h:11, x:-26, z:40}, {src:SNM('Flower_4_Group'), h:12, x:30, z:44}, {src:HP('barrel'), h:10, x:36, z:10},
-   P.woman({x:16, z:36, rotY:-25}), {...FARM('Pug'), h:9, x:-12, z:40, rotY:60}]},
+   P.woman({x:48, z:30, rotY:-25, roam:{area:[22, 16, 72, 56]}}), {...FARM('Pug'), h:9, x:-12, z:40, rotY:60, roam:{area:[-46, 28, 46, 58], step:10}}]},
  {name:'m_yard_b', door:[0, 22], items:[
    {src:HB('blue', 'home_B'), h:80, x:0, z:0},
    ...grid(36, -40, 3, 3, 13, 11, (x, z) => ({src:KN('crop_carrot'), h:8, x, z, ...VEG})),

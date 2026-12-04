@@ -113,15 +113,8 @@ button.dwell:active{transform:translateY(1px)}
 .fx-spin img{position:absolute;max-width:none;animation:fxSpin 14s linear infinite}
 @keyframes fxSpin{to{transform:rotate(-360deg)}}
 .map-fx > .fx-live{overflow:hidden}
-.map-fx > .fx-walk{overflow:visible}
-.fx-live img{position:absolute;left:0;top:0;max-width:none;animation:fxLive var(--t) steps(var(--n)) infinite;animation-delay:var(--d)}
+.fx-live img{position:absolute;left:0;top:0;max-width:none;animation:fxLive var(--t) steps(var(--n)) infinite}   /* top: the act's row (map.js, actor) */
 @keyframes fxLive{to{transform:translateX(calc(var(--n) * var(--fw) * -1))}}
-.fx-walk{animation:fxWalk var(--wt) linear infinite;animation-delay:var(--wd)}
-.fx-walk > div{position:absolute;left:0;top:0;overflow:hidden;animation:fxLegA var(--wt) linear infinite;animation-delay:var(--wd)}
-.fx-walk > div + div{animation-name:fxLegB}
-@keyframes fxWalk{50%{transform:translate(var(--dx),var(--dy))}}
-@keyframes fxLegA{0%,49.9%{opacity:1}50%,100%{opacity:0}}
-@keyframes fxLegB{0%,49.9%{opacity:0}50%,100%{opacity:1}}
 .fx-smoke i{left:-8px;top:-8px;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle, #fff 0 30%, rgba(222,226,230,.85) 48%, rgba(222,226,230,0) 70%);opacity:0;animation:fxSmoke 4.4s linear infinite;animation-delay:var(--d)}
 .fx-smoke i:nth-child(2){animation-delay:calc(var(--d) - 1.47s)}
 .fx-smoke i:nth-child(3){animation-delay:calc(var(--d) - 2.93s)}

@@ -7,7 +7,7 @@ Needs the packs unpacked in assets-src/ (see tools/world/README.md) and three.js
 Writes sprites/scene_<name>.png (2 px per CSS px) and src/app/scene-data.js: per scene its size and anchor, the door
 (where its path to the road starts), wet points (must stand in the river), fx (what moves: spin — a part the map
 turns, its picture sprites/scene_<name>_spin<i>.png; smoke — chimney tops; live — people and animals, each a strip
-of frames of its clip, sprites/scene_<name>_live<i>.webp) and two masks in CSS px from the anchor,
+sheet of frames of its acts, sprites/scene_<name>_live<i>.webp, with the spots it may stand on and the steps between them) and two masks in CSS px from the anchor,
 as spans [dy, dx0, dx1] of CELL-sized cells: body (everything drawn) and foot (what stands on the ground).
 The map (src/app/map.js) uses them to find room for each scene and to keep trees off it.
 """
@@ -65,23 +65,31 @@ def spin_poly(s, n=24):
 def process(name, png, meta):
     im = Image.open(png).convert('RGBA'); ppu = meta['ppu']
     spins = meta.get('spin', [])
-    lives = []   # (meta, frames cropped to what they ever cover, that box in output px)
+    # people and animals: a sheet each (identical animals share one), a row of frames per act and facing; cropped to
+    # the box all its frames ever cover. lives: (meta, sheet index, mask of every pixel it ever covers, the frame's
+    # top-left from its ground point), sheets: {file: (rows of cropped frames, frame w, h)}
+    sheets, lives = {}, []
     for L in meta.get('live', []):
-        strips = [L['file']] + ([L['walk']['back']] if L.get('walk') else [])   # a walker has a strip for each way
-        fr = []
-        for f in strips:
-            st = Image.open(png.parent / f'{f}.png').convert('RGBA')
-            fr += [st.crop((k * L['w'], 0, (k + 1) * L['w'], L['h'])) for k in range(L['n'])]
-        bb = [f.getbbox() for f in fr if f.getbbox()]
-        if not bb: continue
-        u = (min(q[0] for q in bb), min(q[1] for q in bb), max(q[2] for q in bb), max(q[3] for q in bb))
-        lives.append((L, [f.crop(u) for f in fr], (L['x'] + u[0], L['y'] + u[1], L['x'] + u[2], L['y'] + u[3])))
-    def reach(L, box):   # the boxes a person or animal covers: where it stands, and where a walker turns back
-        x0, y0, x1, y1 = box; w = L.get('walk')
-        return [box] + ([(x0 + w['dx'], y0 + w['dy'], x1 + w['dx'], y1 + w['dy'])] if w else [])
+        f = L['file']
+        if f not in sheets:
+            st = Image.open(png.parent / f'{f}.png').convert('RGBA'); fw, fh = L['fw'], L['fh']
+            rows = {}
+            for u in L['rows']: rows.setdefault(u['r'], [st.crop((k * fw, u['r'] * fh, (k + 1) * fw, (u['r'] + 1) * fh)) for k in range(u['n'])])
+            bb = [fr.getbbox() for row in rows.values() for fr in row if fr.getbbox()]
+            box = (min(q[0] for q in bb), min(q[1] for q in bb), max(q[2] for q in bb), max(q[3] for q in bb))
+            rows = {r: [fr.crop(box) for fr in row] for r, row in rows.items()}
+            mask = Image.new('L', (box[2] - box[0], box[3] - box[1]), 0)
+            for row in rows.values():
+                for fr in row: mask.paste(255, mask=Image.eval(fr.split()[3], lambda v: 255 if v > 100 else 0))
+            sheets[f] = (rows, box, mask, len(sheets))
+        rows, box, mask, si = sheets[f]
+        lives.append((L, si, mask, (L['ox'] + box[0], L['oy'] + box[1])))
+    def spots(L):   # where its frame stands: on each spot and halfway along each step
+        P = [tuple(p) for p in L['nodes']]
+        return P + [((P[a][0] + P[b][0]) / 2, (P[a][1] + P[b][1]) / 2) for a, b, _ in L['edges']]
     l, t, r, b = im.getbbox() or (0, 0, 1, 1)
-    for L, _, box in lives:
-        for (x0, y0, x1, y1) in reach(L, box): l, t, r, b = min(l, x0), min(t, y0), max(r, x1), max(b, y1)
+    for L, _, mask, (ox, oy) in lives:
+        for x, y in spots(L): l, t, r, b = min(l, x + ox), min(t, y + oy), max(r, x + ox + mask.width), max(b, y + oy + mask.height)
     for s in spins:   # a turning sail reaches past the still picture
         P = spin_poly(s); l, t = min(l, min(x for x, y in P)), min(t, min(y for x, y in P)); r, b = max(r, max(x for x, y in P)), max(b, max(y for x, y in P))
     l, t, r, b = int(l) - 2, int(t) - 2, int(r) + 3, int(b) + 3   # past the canvas is fine: crop pads it transparent
@@ -93,13 +101,8 @@ def process(name, png, meta):
     alpha = Image.eval(im.split()[3], lambda v: 255 if v > 100 else 0)
     alpha.paste(255, mask=foot)
     for s in spins: ImageDraw.Draw(alpha).polygon([(x - l, y - t) for x, y in spin_poly(s)], fill=255)
-    for L, fr, box in lives:   # everywhere a person or animal ever reaches (a walker: both ends and the way between)
-        ends = reach(L, box)
-        for f in fr:
-            m = Image.eval(f.split()[3], lambda v: 255 if v > 100 else 0)
-            for k in range(5 if len(ends) > 1 else 1):
-                x0 = ends[0][0] + (ends[-1][0] - ends[0][0]) * k / 4; y0 = ends[0][1] + (ends[-1][1] - ends[0][1]) * k / 4
-                alpha.paste(255, (int(x0 - l), int(y0 - t)), m)
+    for L, _, mask, (ox, oy) in lives:   # everywhere a person or animal ever reaches
+        for x, y in spots(L): alpha.paste(255, (int(x + ox - l), int(y + oy - t)), mask)
     def frac(img, need):
         def f(x0, y0, x1, y1):
             x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(img.width, int(x1)), min(img.height, int(y1))
@@ -116,16 +119,16 @@ def process(name, png, meta):
         Image.open(png.parent / f'{s["file"]}.png').save(ROOT / 'sprites' / f'{img}.png', optimize=True)
         fx.setdefault('spin', []).append({'img': img, 'at': css(s['o']), 'size': s['size'], 'm': s['m']})
     if meta.get('smoke'): fx['smoke'] = [css(p) for p in meta['smoke']]
-    for i, (L, fr, (x0, y0, x1, y1)) in enumerate(lives):
-        img = f'scene_{key}_live{i}'; fw, fh = x1 - x0, y1 - y0; n = L['n']
-        for part, sfx in [(fr[:n], ''), (fr[n:], 'b')]:
-            if not part: continue
-            st = Image.new('RGBA', (fw * n, fh))
-            for k, f in enumerate(part): st.paste(f, (k * fw, 0))
-            st.save(ROOT / 'sprites' / f'{img}{sfx}.webp', quality=88, method=6)   # lossy WebP: a strip in PNG is ~2× bigger
-        w = L.get('walk')
-        fx.setdefault('live', []).append({'img': img, 'at': css((x0, y0)), 'w': fw, 'h': fh, 'n': n, 'dur': L['dur'], **({'alt': 1} if L.get('alt') else {}),
-                                          **({'walk': {'img': img + 'b', 'dx': round(w['dx'] / ppu, 1), 'dy': round(w['dy'] / ppu, 1), 't': w['t']}} if w else {})})
+    for f, (rows, box, mask, si) in sheets.items():   # rows keep their index; a row is as long as its frames
+        fw, fh = box[2] - box[0], box[3] - box[1]
+        st = Image.new('RGBA', (fw * max(len(r) for r in rows.values()), fh * (max(rows) + 1)))
+        for r, row in rows.items():
+            for k, fr in enumerate(row): st.paste(fr, (k * fw, r * fh))
+        st.save(ROOT / 'sprites' / f'scene_{key}_live{si}.webp', quality=80, alpha_quality=80, method=6)   # lossy WebP: PNG is ~2× bigger
+    for L, si, mask, (ox, oy) in lives:
+        fx.setdefault('live', []).append({'img': f'scene_{key}_live{si}', 'w': round(mask.width / ppu, 1), 'h': round(mask.height / ppu, 1),
+            'ax': round(-ox / ppu, 1), 'ay': round(-oy / ppu, 1), 'rows': [[u['act'], u['dir'], u['r'], u['n'], u['dur']] for u in L['rows']],
+            'acts': L['acts'], 'nodes': [css(p) for p in L['nodes']], 'edges': L['edges'], 'home': L['home'], 'step': L['stepT'], 'kind': L['kind']})
     return key, {'w': im.width, 'h': im.height, 'ax': round(ax, 1), 'ay': round(ay, 1),
                  'door': css(meta['door']) if meta.get('door') else None, 'wet': [css(p) for p in meta.get('wet', [])],
                  **({'fx': fx} if fx else {}),
