@@ -9,20 +9,23 @@ export const SPR = {"tree_1_a":{"w":137,"h":190,"ax":68.5,"ay":162.7},"tree_1_a_
 // chapters 4–6 (render.html runSeasons): _moon night, _snow winter, _bloom spring
 Object.assign(SPR, {"tree_1_a_moon":{"w":137,"h":190,"ax":68.5,"ay":162.7},"tree_1_a_snow":{"w":137,"h":190,"ax":68.5,"ay":162.7},"tree_1_a_bloom":{"w":137,"h":190,"ax":68.5,"ay":162.7},"tree_1_b_moon":{"w":150,"h":190,"ax":71.6,"ay":161.1},"tree_1_b_snow":{"w":150,"h":190,"ax":71.6,"ay":161.1},"tree_1_b_bloom":{"w":150,"h":190,"ax":71.6,"ay":161.1},"tree_2_a_moon":{"w":108,"h":190,"ax":47.1,"ay":169.7},"tree_2_a_snow":{"w":108,"h":190,"ax":47.1,"ay":169.7},"tree_2_a_bloom":{"w":108,"h":190,"ax":47.1,"ay":169.7},"tree_2_b_moon":{"w":127,"h":190,"ax":65.7,"ay":167.8},"tree_2_b_snow":{"w":127,"h":190,"ax":65.7,"ay":167.8},"tree_2_b_bloom":{"w":127,"h":190,"ax":65.7,"ay":167.8},"tree_3_a_moon":{"w":163,"h":190,"ax":80.9,"ay":159.9},"tree_3_a_snow":{"w":163,"h":190,"ax":80.9,"ay":159.9},"tree_3_a_bloom":{"w":163,"h":190,"ax":80.9,"ay":159.9},"tree_4_a_moon":{"w":97,"h":190,"ax":49.8,"ay":174.9},"tree_4_a_snow":{"w":97,"h":190,"ax":49.8,"ay":174.9},"tree_4_a_bloom":{"w":97,"h":190,"ax":49.8,"ay":174.9},"tree_4_b_moon":{"w":77,"h":190,"ax":41,"ay":175},"tree_4_b_snow":{"w":77,"h":190,"ax":41,"ay":175},"tree_4_b_bloom":{"w":77,"h":190,"ax":41,"ay":175},"tree_bare_1_a_snow":{"w":86,"h":190,"ax":36.3,"ay":174.4},"tree_bare_2_a_snow":{"w":69,"h":190,"ax":35,"ay":177.2},"bush_1_a_moon":{"w":127,"h":130,"ax":63.2,"ay":103.2},"bush_1_a_snow":{"w":127,"h":130,"ax":63.2,"ay":103.2},"bush_1_a_bloom":{"w":127,"h":130,"ax":63.2,"ay":103.2},"bush_2_a_moon":{"w":130,"h":130,"ax":65,"ay":110.4},"bush_2_a_snow":{"w":130,"h":130,"ax":65,"ay":110.4},"bush_2_a_bloom":{"w":130,"h":130,"ax":65,"ay":110.4},"bush_3_a_moon":{"w":130,"h":86,"ax":65.1,"ay":59.3},"bush_3_a_snow":{"w":130,"h":86,"ax":65.1,"ay":59.3},"bush_3_a_bloom":{"w":130,"h":86,"ax":65.1,"ay":59.3},"bush_4_a_moon":{"w":130,"h":111,"ax":65.1,"ay":80.7},"bush_4_a_snow":{"w":130,"h":111,"ax":65.1,"ay":80.7},"bush_4_a_bloom":{"w":130,"h":111,"ax":65.1,"ay":80.7},"rock_1_a_moon":{"w":117,"h":130,"ax":51.8,"ay":105.7},"rock_1_a_snow":{"w":117,"h":130,"ax":51.8,"ay":105.7},"rock_1_e_moon":{"w":99,"h":130,"ax":51.4,"ay":110.4},"rock_1_e_snow":{"w":99,"h":130,"ax":51.4,"ay":110.4},"rock_3_d_moon":{"w":111,"h":130,"ax":55.4,"ay":109},"rock_3_d_snow":{"w":111,"h":130,"ax":55.4,"ay":109},"b_home_a_yellow_night":{"w":189,"h":200,"ax":100,"ay":169.9},"b_tavern_red_night":{"w":179,"h":210,"ax":88.3,"ay":177.9},"p_tent_night":{"w":150,"h":137,"ax":75,"ay":114.8},"b_home_a_blue":{"w":189,"h":200,"ax":100,"ay":169.9}});
 // mini-scenes (scene-data.js) are sprites too: scene_<name>.png, drawn at s = .5 (2 px per CSS px). The <name>_wide
-// versions are for maps 600 px and wider: a phone does not download them, and the map uses one only once it has loaded.
+// versions are for maps 600 px and wider: a phone never downloads them.
 export const WIDE_MIN = 600;
-const WIDE_MAP = typeof window !== 'undefined' && window.innerWidth >= WIDE_MIN;
 const EXT = {};   // sprites that are not PNG
 for (const k in SCN){ const m = SCN[k]; SPR['scene_' + k] = {w:m.w, h:m.h, ax:m.ax, ay:m.ay};
   for (const s of (m.fx && m.fx.spin) || []) SPR[s.img] = {w:s.size, h:s.size, ax:s.size / 2, ay:s.size / 2};   // a windmill's sails, turned by the map
   for (const s of (m.fx && m.fx.live) || []) EXT[s.img] = 'webp'; }   // people and animals: a sheet of frames each (map.js, actor)
-for (const k of ['fx_cloud_big', 'fx_cloud_small']) EXT[k] = 'webp';   // cloud shadows (map.js, ambient)
+// cloud shadows (map.js, ambient): 1 px per CSS px, sizes as tools/world/cloud_shadows.py writes them
+export const FXS = {fx_cloud_big:[384, 194], fx_cloud_small:[256, 146]};
+for (const k in FXS) EXT[k] = 'webp';
+/* Loading (iteration 8): nothing at start. The map asks for the sprites of the chunks near the screen (need) and
+   paints a chunk again once they are here; the <img> of what moves gets its src only near the screen (map.js, fxView).
+   So what a phone downloads and holds does not grow with the length of the map. */
 export const IMG = {};
-export let spritesLoaded = false;
-function sprite(name){ if (!IMG[name]){ const im = new Image(); im.decoding = 'async'; im.src = 'sprites/' + name + '.' + (EXT[name] || 'png'); IMG[name] = im; } return IMG[name]; }
-function loadSprites(names){ return Promise.all(names.map(n => { const im = sprite(n); return im.complete && im.naturalWidth ? true : new Promise(r => { im.onload = () => r(true); im.onerror = () => r(false); }); })); }
-// Loads every map sprite; the map draws them once most have arrived.
-export const loadAllSprites = () => loadSprites(ALL_SPRITES).then(ok => (spritesLoaded = ok.filter(Boolean).length > ALL_SPRITES.length * .8));
+export const spriteSrc = name => 'sprites/' + name + '.' + (EXT[name] || 'png');
+const sprite = name => { if (!IMG[name]){ const im = new Image(); im.decoding = 'async'; im.src = spriteSrc(name); IMG[name] = im; } return IMG[name]; };
+export const spriteReady = name => !!(IMG[name] && IMG[name].complete && IMG[name].naturalWidth);
+export function need(names){ return Promise.all(names.map(n => { const im = sprite(n); return im.complete ? im.naturalWidth > 0 : new Promise(r => { im.addEventListener('load', () => r(true), {once:true}); im.addEventListener('error', () => r(false), {once:true}); }); })); }
 const tv = (list, v) => list.map(n => v ? n + '_' + v : n);
 const TREES = ['tree_1_a','tree_1_b','tree_2_a','tree_2_b','tree_3_a','tree_4_a','tree_4_b'], BUSHES = ['bush_1_a','bush_2_a','bush_3_a','bush_4_a'];
 export const SET = [
@@ -39,4 +42,3 @@ export const SET = [
   {trees:[...tv(TREES, 'bloom'), 'tree_1_a', 'tree_2_a', 'tree_3_a'], bushes:[...tv(BUSHES, 'bloom'), 'nat_bush_common_flowers'], rocks:['rock_1_a','rock_1_e'], small:['nat_flower_3_group','nat_flower_4_group','nat_bush_common_flowers','bush_3_a_bloom'],
    hero:['b_windmill_yellow','b_home_a_blue','b_home_a_yellow','b_home_b_red'], props:['p_wheelbarrow','p_fence','p_barrel','nat_flower_4_group']}
 ];
-const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', 'fx_cloud_big', 'fx_cloud_small', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...[...((SCN[k].fx && SCN[k].fx.spin) || []), ...((SCN[k].fx && SCN[k].fx.live) || [])].map(s => s.img)])])];

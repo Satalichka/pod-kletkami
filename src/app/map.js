@@ -8,7 +8,7 @@ import {closePopup, tintKit} from './ui.js';
 import {endSession, later} from './session.js';
 import {G, hideNudge, tutPlace} from './game.js';
 import {I} from './icons.js';
-import {IMG, SET, SPR, WIDE_MIN, spritesLoaded} from './sprites.js';
+import {FXS, IMG, SET, SPR, WIDE_MIN, need, spriteReady, spriteSrc} from './sprites.js';
 import {SCN} from './scene-data.js';
 import {REGIONS} from './world.js';
 import {musicChapter, sClick} from './audio.js';
@@ -24,7 +24,7 @@ export function renderSide(){ $('#galleryBtn').innerHTML = I.frame + (albumClaim
    Map: one continuous picture. A single smooth road, a single river weaving along it,
    chapters blending into each other, 3D props placed on the land.
    ========================================================= */
-const MAPC = {spacing:104, river:70, top:220, bottom:170, blend:260, chunk:1500};
+const MAPC = {spacing:104, river:70, top:220, bottom:170, blend:260, chunk:500};
 const CROSS = [3, 8, 13, 17, 22, 27, 32];
               // the river crosses the road after these levels
 const NLEV = CHAPTERS.length * LEVELS;
@@ -96,7 +96,6 @@ function sceneCells(name){
 function placeScenes(occ, road, river, nodes, dist, items){
   const C = SCENE_CELL, placed = [], paths = [];
   const nodeY = g => nodes[Math.min(nodes.length, Math.max(1, g)) - 1].y;
-  const loaded = k => IMG['scene_' + k] && IMG['scene_' + k].naturalWidth;
   // the best spot for one scene (m: its data, cells: its masks), or null
   const findRoom = (sp, m, cells) => {
     const bank = sp.at === 'bank';
@@ -135,7 +134,7 @@ function placeScenes(occ, road, river, nodes, dist, items){
     // on a wide map the fuller version first, once its picture is here (some scenes exist only wide); if it finds no
     // room, the compact one
     if (sp.minW && mapW < sp.minW) continue;
-    const keys = [mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && loaded(sp.name + '_wide') && sp.name + '_wide', SCN[sp.name] && sp.name].filter(Boolean);
+    const keys = [mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && sp.name + '_wide', SCN[sp.name] && sp.name].filter(Boolean);
     let best = null, key, m, cells;
     for (const k of keys){ key = k; m = SCN[k]; cells = sceneCells(k); best = findRoom(sp, m, cells); if (best) break; }
     if (!keys.length) continue;
@@ -262,14 +261,18 @@ function drawBridge(ctx, seg){
   }
 }
 function paintChunk(ctx, W, top, h){
-  const S = SCENE, r = mulberry32(Math.round(top) + 77), inView = p => p.y > top - 200 && p.y < top + h + 200;
+  const S = SCENE, inView = p => p.y > top - 200 && p.y < top + h + 200;
+  // the scatter (grass patches, tufts, dots, ripples, lilies, stones) is seeded by where it is on the map, not by the
+  // chunk: each chunk draws all of it that reaches into it, so it runs on across the chunks' seams
+  const seed = (k, salt) => mulberry32((Math.imul(k, 2654435761) ^ salt) >>> 0), BAND = 250;
+  const bands = (pad, f) => { for (let b = Math.floor((top - pad) / BAND); b * BAND < top + h + pad; b++) f(b * BAND, b); };
   ctx.save(); ctx.translate(0, -top); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.fillStyle = vgrad(ctx, top, h, 'grass'); ctx.fillRect(0, top, W, h);
-  for (let i = 0; i < h / 20; i++){ const y = top + r() * h; ctx.fillStyle = palAt(y, r() < .5 ? 'grassD' : 'grassL'); ctx.globalAlpha = .35; ctx.beginPath(); ctx.ellipse(r() * W, y, 50 + r() * 130, 18 + r() * 38, 0, 0, Math.PI * 2); ctx.fill(); }
+  bands(60, (y0, b) => { const r = seed(b, 11); for (let i = 0; i < BAND / 20; i++){ const y = y0 + r() * BAND; ctx.fillStyle = palAt(y, r() < .5 ? 'grassD' : 'grassL'); ctx.globalAlpha = .35; ctx.beginPath(); ctx.ellipse(r() * W, y, 50 + r() * 130, 18 + r() * 38, 0, 0, Math.PI * 2); ctx.fill(); } });
   ctx.globalAlpha = 1; ctx.lineWidth = 2;
-  for (let i = 0; i < h / 5; i++){ const x = r() * W, y = top + r() * h; ctx.strokeStyle = palAt(y, 'tuft'); ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x - 1.5, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + .5, y - 7); ctx.moveTo(x + 3, y); ctx.lineTo(x + 4, y - 4); ctx.stroke(); }
-  for (let i = 0; i < h / 8; i++){ const y = top + r() * h; ctx.fillStyle = pick(r, MAPPAL[chapterPick(y, r)].dots); circ(ctx, r() * W, y, 1.4 + r() * 1.6); ctx.fill(); }
-  const riv = S.river.filter(inView);
+  bands(10, (y0, b) => { const r = seed(b, 22); for (let i = 0; i < BAND / 5; i++){ const x = r() * W, y = y0 + r() * BAND; ctx.strokeStyle = palAt(y, 'tuft'); ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x - 1.5, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + .5, y - 7); ctx.moveTo(x + 3, y); ctx.lineTo(x + 4, y - 4); ctx.stroke(); } });
+  bands(5, (y0, b) => { const r = seed(b, 33); for (let i = 0; i < BAND / 8; i++){ const y = y0 + r() * BAND; ctx.fillStyle = pick(r, MAPPAL[chapterPick(y, r)].dots); circ(ctx, r() * W, y, 1.4 + r() * 1.6); ctx.fill(); } });
+  const riv = S.river.filter(inView), i0 = S.river.indexOf(riv[0]);
   if (riv.length > 1){
     ctx.save(); ctx.translate(0, 7); ctx.strokeStyle = vgrad(ctx, top, h, 'bankD'); ctx.lineWidth = 86; tracePath(ctx, riv); ctx.stroke(); ctx.restore();
     ctx.strokeStyle = vgrad(ctx, top, h, 'bank'); ctx.lineWidth = 86; tracePath(ctx, riv); ctx.stroke();
@@ -278,29 +281,29 @@ function paintChunk(ctx, W, top, h){
     ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 18; tracePath(ctx, offsetLine(riv, -8)); ctx.stroke();
     for (const side of [-1, 1]){ ctx.strokeStyle = vgrad(ctx, top, h, 'foam'); ctx.globalAlpha = .75; ctx.lineWidth = 3; tracePath(ctx, offsetLine(riv, 31 * side)); ctx.stroke(); }
     ctx.globalAlpha = 1;
-    for (let i = 0; i < riv.length; i += 6){ const p = riv[i]; if (r() < .5) continue; const o = (r() - .5) * 30, w = 6 + r() * 8; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x + o - w, p.y); ctx.quadraticCurveTo(p.x + o, p.y - 3, p.x + o + w, p.y); ctx.stroke(); }
-    for (let i = 3; i < riv.length; i += 17){ const p = riv[i]; if (r() < .45 || S.road.some(q => Math.abs(q.y - p.y) < 50 && Math.abs(q.x - p.x) < 60)) continue; const x = p.x + (r() - .5) * 26, y = p.y;
+    for (let i = (6 - i0 % 6) % 6; i < riv.length; i += 6){ const p = riv[i], r = seed(i0 + i, 44); if (r() < .5) continue; const o = (r() - .5) * 30, w = 6 + r() * 8; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x + o - w, p.y); ctx.quadraticCurveTo(p.x + o, p.y - 3, p.x + o + w, p.y); ctx.stroke(); }
+    for (let i = ((3 - i0) % 17 + 17) % 17; i < riv.length; i += 17){ const p = riv[i], r = seed(i0 + i, 55); if (r() < .45 || S.road.some(q => Math.abs(q.y - p.y) < 50 && Math.abs(q.x - p.x) < 60)) continue; const x = p.x + (r() - .5) * 26, y = p.y;
       ctx.fillStyle = palAt(y, 'lily'); ctx.beginPath(); ctx.ellipse(x, y, 9, 5.5, 0, .5, Math.PI * 2 - .1); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(x - 2, y - 1.5, 4, 2, 0, 0, Math.PI * 2); ctx.fill(); }
   }
-  if (spritesLoaded) for (const P of S.paths){   // paths from the scenes' doors, under the road so they join it
+  for (const P of S.paths){   // paths from the scenes' doors, under the road so they join it
     if (!P.some(inView)) continue;
     for (const [w, k] of [[11, 'roadE'], [8, 'road']]){ ctx.strokeStyle = palAt(P[0].y, k); ctx.lineWidth = w; tracePath(ctx, P); ctx.stroke(); }
   }
-  const road = S.road.filter(inView);
+  const road = S.road.filter(inView), j0 = S.road.indexOf(road[0]);
   if (road.length > 1){
     ctx.save(); ctx.translate(0, 6); ctx.strokeStyle = 'rgba(20,14,40,.16)'; ctx.lineWidth = 64; tracePath(ctx, road); ctx.stroke(); ctx.restore();
     ctx.strokeStyle = vgrad(ctx, top, h, 'roadE'); ctx.lineWidth = 60; tracePath(ctx, road); ctx.stroke();
     ctx.strokeStyle = vgrad(ctx, top, h, 'road'); ctx.lineWidth = 50; tracePath(ctx, road); ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 18; tracePath(ctx, road); ctx.stroke();
     for (let i = 0; i < road.length - 1; i++){
-      if (r() < .4) continue;
+      const r = seed(j0 + i, 66); if (r() < .4) continue;
       const p = road[i], q = road[i + 1], ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, off = (r() - .5) * 40, st = MAPPAL[chapterPick(p.y, r)].stone;
       ctx.fillStyle = pick(r, st); ctx.beginPath(); ctx.ellipse(p.x + Math.cos(ang) * off, p.y + Math.sin(ang) * off, 2.5 + r() * 3.5, 1.8 + r() * 2, r() * 3, 0, Math.PI * 2); ctx.fill();
     }
   }
   for (const seg of S.bridgeSegs) if (seg.some(inView)) drawBridge(ctx, seg);
-  if (top < 140){ ctx.fillStyle = 'rgba(255,255,255,.95)'; for (let x = -20; x < W + 40; x += 34){ circ(ctx, x, 8 + r() * 14, 24 + r() * 22); ctx.fill(); } ctx.fillStyle = 'rgba(255,255,255,.6)'; for (let x = -10; x < W + 40; x += 40){ circ(ctx, x, 44 + r() * 14, 20 + r() * 18); ctx.fill(); } }
-  if (spritesLoaded) for (const it of S.items){
+  if (top < 140){ const r = seed(0, 77); ctx.fillStyle = 'rgba(255,255,255,.95)'; for (let x = -20; x < W + 40; x += 34){ circ(ctx, x, 8 + r() * 14, 24 + r() * 22); ctx.fill(); } ctx.fillStyle = 'rgba(255,255,255,.6)'; for (let x = -10; x < W + 40; x += 40){ circ(ctx, x, 44 + r() * 14, 20 + r() * 18); ctx.fill(); } }
+  for (const it of S.items){
     if (it.y < top - 240 || it.y > top + h + 260) continue;
     const m = SPR[it.name], im = IMG[it.name]; if (!m || !im || !im.naturalWidth) continue;
     ctx.drawImage(im, it.x - m.ax * it.s, it.y - m.ay * it.s, m.w * it.s, m.h * it.s);
@@ -332,7 +335,7 @@ function createMap(){
   for (const k in nodeState) delete nodeState[k];
   for (let top = 0; top < totalH; top += MAPC.chunk){
     const h = Math.min(MAPC.chunk, totalH - top), c = document.createElement('canvas'); c.className = 'region'; c.style.top = top + 'px'; c.style.height = h + 'px';
-    map.appendChild(c); regions.push({c, top, h});   // painted by paintRegions
+    map.appendChild(c); regions.push({c, top, h, on:false});   // painted near the screen (chunkView)
   }
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){
     const b = document.createElement('button');
@@ -342,12 +345,40 @@ function createMap(){
   pinEl = document.createElement('div'); pinEl.className = 'pin'; pinEl.innerHTML = I.pin;
   map.appendChild(pinEl);
 }
-function paintRegions(){
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  for (const {c, top, h} of regions){
-    c.width = Math.round(mapW * dpr); c.height = Math.round(h * dpr);
-    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, top, h);
+/* The painted map exists only near the screen (iteration 8): a chunk is painted when it comes within NEAR px of the
+   screen and emptied when it is farther than FAR, so the canvases hold about three chunks however long the map is.
+   Its sprites load on demand; a chunk painted before they came is painted again when they are here. One chunk a frame.
+   Until painted, a chunk shows its grass colour. */
+const NEAR = 1200, FAR = 3000;
+let chunkGen = 0, chunkQ = [], chunkRaf = 0;
+const chunkNames = R => [...new Set(SCENE.items.filter(it => it.y >= R.top - 240 && it.y <= R.top + R.h + 260).map(it => it.name))];
+function paintOne(R){
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5), c = R.c;
+  c.width = Math.round(mapW * dpr); c.height = Math.round(R.h * dpr);
+  const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); paintChunk(ctx, mapW, R.top, R.h);
+}
+function chunkStep(){
+  chunkRaf = 0; const R = chunkQ.shift(); if (!R) return;
+  if (R.on){ const g = chunkGen, names = chunkNames(R), late = names.filter(n => !spriteReady(n));
+    paintOne(R);
+    if (late.length) need(late).then(() => { if (g === chunkGen && R.on && !chunkQ.includes(R)){ chunkQ.push(R); if (!chunkRaf) chunkRaf = requestAnimationFrame(chunkStep); } }); }
+  if (chunkQ.length) chunkRaf = requestAnimationFrame(chunkStep);
+}
+function chunkView(){
+  if (!SCENE || !mapW) return;
+  const sc = $('#mapScroll'), v0 = sc.scrollTop, v1 = v0 + sc.clientHeight, mid = (v0 + v1) / 2;
+  for (const R of regions){
+    const near = R.top + R.h > v0 - NEAR && R.top < v1 + NEAR, far = R.top + R.h < v0 - FAR || R.top > v1 + FAR;
+    if (near && !R.on){ R.on = true; chunkQ.push(R); }
+    else if (far && R.on){ R.on = false; R.c.width = R.c.height = 0; chunkQ = chunkQ.filter(q => q !== R); }
   }
+  chunkQ.sort((a, b) => Math.abs(a.top + a.h / 2 - mid) - Math.abs(b.top + b.h / 2 - mid));   // the one on screen first
+  if (chunkQ.length && !chunkRaf) chunkRaf = requestAnimationFrame(chunkStep);
+}
+function paintRegions(){
+  chunkGen++; chunkQ = [];
+  for (const R of regions){ R.on = false; R.c.width = R.c.height = 0; R.c.style.background = palAt(R.top + R.h / 2, 'grass'); }
+  requestAnimationFrame(() => requestAnimationFrame(chunkView));   // after the scroll to the current level (main.js)
 }
 // What moves on the map (iterations 5–6): a windmill's sails, people and animals at their work, chimney smoke, rings
 // on the water by a pier, glints on the river. DOM over the painted chunks, CSS animations of transform and opacity only; an item animates only near the
@@ -380,7 +411,7 @@ function actor(e, s, r, sy){
     img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; return q; }
   const later = (f, sec) => { pend = fxAfter(f, sec); };
   const live = () => e.classList.contains('on') && $('#mapScreen').classList.contains('active') && !document.hidden;
-  const go = (j, d, then) => { const [x, y] = s.nodes[j], [cx, cy] = s.nodes[node], q = show(rowOf('walk', d));
+  const go = (j, d, then) => { const [x, y] = s.nodes[j], cy = s.nodes[node][1]; show(rowOf('walk', d));
     e.style.zIndex = Math.round(sy + Math.max(y, cy)); e.style.transition = `transform ${s.step}s linear`;
     e.style.transform = `translate(${(x - n0[0]).toFixed(1)}px,${(y - n0[1]).toFixed(1)}px)`; node = j; dir = d;
     later(then, s.step); };
@@ -407,24 +438,23 @@ function actor(e, s, r, sy){
 }
 function layoutFx(){
   if (fxEl) fxEl.remove(); fxItems = []; fxRange = ''; fxTimers.forEach(clearTimeout); fxTimers.clear();
-  if (!spritesLoaded) return;
   fxEl = document.createElement('div'); fxEl.className = 'map-fx'; fxEl.setAttribute('aria-hidden', 'true');
   const r = mulberry32(911);
-  const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y}); return e; };
+  const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y, img:e.querySelector('img[data-src]')}); return e; };
   // people and animals of all scenes: each plays its acts in a random order, a roamer walks between them (actor below)
   for (const it of SCENE.items){ const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)];
-    for (const s of (m && m.fx && m.fx.live) || []){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;
+    for (const s of (m && m.fx && m.fx.live) || []){
       const [nx, ny] = s.nodes[0], e = add('fx-live', it.x + nx - s.ax, it.y + ny - s.ay,
-        `<img src="${im.src}" alt="" style="width:${im.naturalWidth / 2}px;height:${im.naturalHeight / 2}px">`, `width:${s.w}px;height:${s.h}px;z-index:${Math.round(it.y + ny)}`);
+        `<img data-src="${spriteSrc(s.img)}" data-half alt="">`, `width:${s.w}px;height:${s.h}px;z-index:${Math.round(it.y + ny)}`);
       fxItems[fxItems.length - 1].y = it.y + ny;
       actor(e, s, mulberry32(Math.round(it.x * 7 + it.y * 13 + nx * 3 + ny)), it.y); }
   }
   for (const it of SCENE.items){
     const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; if (!m) continue;
     const fx = m.fx || {};
-    for (const s of fx.spin || []){ const im = IMG[s.img]; if (!im || !im.naturalWidth) continue;
+    for (const s of fx.spin || []){
       const z = s.size / 2, [a, b, c, d] = s.m;   // the face-on picture, turned, then laid onto the view
-      add('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img src="${im.src}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`); }
+      add('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img data-src="${spriteSrc(s.img)}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`); }
     if (reduceMotion) continue;
     for (const [dx, dy] of fx.smoke || []) if (!SCENE.items.some(o => o !== it && sceneHit(o, it.x + dx + 8, it.y + dy - 18) || o !== it && sceneHit(o, it.x + dx + 12, it.y + dy - 34))) add('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
     if (m.wet) for (const [dx, dy] of m.wet) add('fx-ripple', it.x + dx, it.y + dy + 2, '<i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
@@ -436,7 +466,7 @@ function layoutFx(){
     add('fx-glint', p.x + Math.cos(ang) * o, p.y + Math.sin(ang) * o, '', `--d:${(-r() * 5).toFixed(2)}s;--w:${(8 + r() * 8).toFixed(0)}px`);
   }
   if (!reduceMotion) ambient(add, r);
-  $('#map').appendChild(fxEl); fxView();
+  $('#map').appendChild(fxEl); requestAnimationFrame(() => requestAnimationFrame(fxView));   // after the scroll to the current level
 }
 /* Atmosphere of the village (iteration 7), only where the scenes stand (fxZone): cloud shadows drifting with the wind
    (the footprint of KayKit's clouds, tools/world/cloud_shadows.py), warm patches of morning sun with motes in them,
@@ -467,9 +497,8 @@ function ambient(add, r){
   }
   // cloud shadows: one every ~600 px, crossing the whole width with the wind (left to right) at ~9 px a second
   for (let y = y1 - 200 - r() * 200, k = 0; y > y0; y -= 520 + r() * 220, k++){
-    const big = k % 3 !== 1, im = IMG[big ? 'fx_cloud_big' : 'fx_cloud_small']; if (!im || !im.naturalWidth) continue;
-    const w = im.naturalWidth, h = im.naturalHeight, run = mapW + w, t = run / (8 + r() * 3);
-    add('fx-cloud', -w, y, `<img src="${im.src}" alt="" style="width:${w}px;height:${h}px;top:${-h / 2}px">`, `z-index:${TOP + 1};--dx:${run}px;--t:${t.toFixed(0)}s;--d:${(-r() * t).toFixed(0)}s`);
+    const name = k % 3 !== 1 ? 'fx_cloud_big' : 'fx_cloud_small', [w, h] = FXS[name], run = mapW + w, t = run / (8 + r() * 3);
+    add('fx-cloud', -w, y, `<img data-src="${spriteSrc(name)}" alt="" style="width:${w}px;height:${h}px;top:${-h / 2}px">`, `z-index:${TOP + 1};--dx:${run}px;--t:${t.toFixed(0)}s;--d:${(-r() * t).toFixed(0)}s`);
   }
   // butterflies: over flowers in the village, one by each of a few of them (not two close together), a loop each
   const COL = ['#FFFFFF', '#FFE45C', '#9FD8FF', '#FFB65C'], spots = [];
@@ -524,10 +553,14 @@ setTimeout(flocks, 8000);
 function fxView(){
   const sc = $('#mapScroll'), y0 = sc.scrollTop - 250, y1 = sc.scrollTop + sc.clientHeight + 250, key = Math.round(y0 / 100) + ':' + Math.round(y1 / 100);
   if (key === fxRange) return; fxRange = key;
-  for (const {e, y} of fxItems) e.classList.toggle('on', y > y0 && y < y1);
+  // an item animates within 250 px of the screen; its picture loads within 900 px and is let go beyond FAR
+  for (const {e, y, img} of fxItems){ e.classList.toggle('on', y > y0 && y < y1);
+    if (!img) continue; const has = img.hasAttribute('src');
+    if (!has && y > y0 - 650 && y < y1 + 650){ if ('half' in img.dataset) img.onload = () => { img.style.width = img.naturalWidth / 2 + 'px'; img.style.height = img.naturalHeight / 2 + 'px'; }; img.src = img.dataset.src; }
+    else if (has && (y < y0 - FAR || y > y1 + FAR)) img.removeAttribute('src'); }
 }
 let fxRaf = 0;
-$('#mapScroll').addEventListener('scroll', () => { if (!fxRaf) fxRaf = requestAnimationFrame(() => { fxRaf = 0; fxView(); }); }, {passive:true});
+$('#mapScroll').addEventListener('scroll', () => { if (!fxRaf) fxRaf = requestAnimationFrame(() => { fxRaf = 0; fxView(); chunkView(); }); }, {passive:true});
 function layoutMap(w){
   mapW = w; buildScene(); paintRegions(); layoutFx();
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){ const {x, y} = nodePos(ch, l), b = nodeEls[key(ch, l)]; b.style.left = x + 'px'; b.style.top = y + 'px'; }
@@ -564,9 +597,6 @@ export function renderMap(){
   const cta = $('#cta'); cta.textContent = `Уровень ${gnum(cur.ch, cur.lvl)}`; cta.onclick = () => { sClick(); openLevel(cur.ch, cur.lvl); };
   renderCoins();
 }
-// The sprites came after the first paint: make the map again, now with them. Once, at start; only repainting the
-// chunks would also do, but nodes kept from before the first paint come out a shade different at their edges.
-export function rebuildMap(){ pinEl = null; renderMap(); }
 export function scrollToNode(ch, lvl, smooth){
   const sc = $('#mapScroll'), {y} = nodePos(ch, lvl);
   sc.scrollTo({top:Math.max(0, y - sc.clientHeight * .55), behavior:smooth && !reduceMotion ? 'smooth' : 'auto'});
