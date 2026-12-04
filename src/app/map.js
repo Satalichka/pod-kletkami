@@ -369,15 +369,16 @@ function sceneHit(o, x, y){
 // screen and while the map is shown (elsewhere it waits where it is). Facings 0..3 are the four diagonals; a roamer
 // acts facing the viewer (0 or 3), so after a step away (1 or 2) it turns round.
 let fxTimers = new Set();
+const fxAfter = (f, sec) => { const t = setTimeout(() => { fxTimers.delete(t); f(); }, sec * 1000); fxTimers.add(t); return t; };
 const FRONT = [0, 0, 3, 3];
 function actor(e, s, r, sy){
   const img = e.firstChild, n0 = s.nodes[0];
   if (reduceMotion){ show(s.rows[0]); return; }
-  let node = 0, dir = s.home || 0;
+  let node = 0, dir = s.home || 0, pend = 0, busy = false;
   const rowOf = (act, d) => s.rows.find(q => q[0] === act && q[1] === d) || s.rows.find(q => q[0] === act && q[1] === FRONT[d]) || s.rows.find(q => q[0] === act);
   function show(q){ img.style.top = -q[2] * s.h + 'px'; e.style.setProperty('--n', q[3]); e.style.setProperty('--fw', s.w + 'px'); e.style.setProperty('--t', q[4] + 's');
     img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; return q; }
-  const later = (f, sec) => { const t = setTimeout(() => { fxTimers.delete(t); f(); }, sec * 1000); fxTimers.add(t); };
+  const later = (f, sec) => { pend = fxAfter(f, sec); };
   const live = () => e.classList.contains('on') && $('#mapScreen').classList.contains('active') && !document.hidden;
   const go = (j, d, then) => { const [x, y] = s.nodes[j], [cx, cy] = s.nodes[node], q = show(rowOf('walk', d));
     e.style.zIndex = Math.round(sy + Math.max(y, cy)); e.style.transition = `transform ${s.step}s linear`;
@@ -387,9 +388,9 @@ function actor(e, s, r, sy){
     if (!live()){ later(next, 2); return; }
     const ways = s.edges.flatMap(([a, b, d]) => a === node ? [[b, d]] : b === node ? [[a, (d + 2) % 4]] : []);
     if (ways.length && r() < .4){   // a walk: one way, 1–3 steps while the lattice goes on that way
-      const d = ways[Math.floor(r() * ways.length)][1]; let left = 1 + Math.floor(r() * 3);
+      const d = ways[Math.floor(r() * ways.length)][1]; let left = 1 + Math.floor(r() * 3); busy = true;
       const step = () => { const w = s.edges.flatMap(([a, b, dd]) => a === node && dd === d ? [b] : b === node && (dd + 2) % 4 === d ? [a] : []);
-        if (!w.length || !left--){ e.style.zIndex = Math.round(sy + s.nodes[node][1]); next(); return; }
+        if (!w.length || !left--){ e.style.zIndex = Math.round(sy + s.nodes[node][1]); busy = false; next(); return; }
         go(w[0], d, step); };
       step(); return; }
     let k = r() * s.acts.reduce((t, a) => t + a[1], 0), act = s.acts[0];
@@ -397,6 +398,11 @@ function actor(e, s, r, sy){
     const q = show(rowOf(act[0], dir)), [lo, hi] = act[2], dur = q[4];
     dir = q[1]; later(next, hi ? Math.max(1, Math.round((lo + r() * (hi - lo)) / dur)) * dur : dur);
   }
+  // a tap (iteration 7): a person waves, an animal hops; not in the middle of a walk
+  const react = ['wave', 'call', 'hop'].find(a => s.rows.some(q => q[0] === a));
+  e._ground = () => [parseFloat(e.style.left) + s.ax + s.nodes[node][0] - n0[0], parseFloat(e.style.top) + s.ay + s.nodes[node][1] - n0[1]];
+  e._poke = () => { if (busy || !react || !live()) return false;
+    clearTimeout(pend); fxTimers.delete(pend); const q = show(rowOf(react, dir)); dir = q[1]; later(next, q[4] * 2); return true; };
   show(rowOf(s.acts[0][0], dir)); later(next, r() * 3);
 }
 function layoutFx(){
@@ -429,8 +435,92 @@ function layoutFx(){
     const ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, o = (r() - .5) * 28;
     add('fx-glint', p.x + Math.cos(ang) * o, p.y + Math.sin(ang) * o, '', `--d:${(-r() * 5).toFixed(2)}s;--w:${(8 + r() * 8).toFixed(0)}px`);
   }
+  if (!reduceMotion) ambient(add, r);
   $('#map').appendChild(fxEl); fxView();
 }
+/* Atmosphere of the village (iteration 7), only where the scenes stand (fxZone): cloud shadows drifting with the wind
+   (the footprint of KayKit's clouds, tools/world/cloud_shadows.py), warm patches of morning sun with motes in them,
+   butterflies over the flowers, now and then a flock of birds across the screen. Birds and butterflies are not
+   models: no pack has them, they are drawn here (svg and css). All of it CSS animation of transform, opacity and
+   offset-distance, paused off screen like the rest; none of it with reduced motion. */
+let fxZone = null;
+const BIRD = '<svg viewBox="0 0 20 10"><path d="M0 7Q5 0 10 6Q15 0 20 7Q15 3 10 8Q5 3 0 7Z"/><path d="M0 3Q5 9 10 5Q15 9 20 3Q15 6 10 7Q5 6 0 3Z"/></svg>';
+// a smooth closed loop (or open line) through points, as an svg path for offset-path
+function smoothPath(P, closed){
+  const n = P.length, at = i => P[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))], f = v => v.toFixed(1);
+  let d = `M${f(P[0][0])} ${f(P[0][1])}`;
+  for (let i = 0; i < (closed ? n : n - 1); i++){ const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`; }
+  return d;
+}
+function ambient(add, r){
+  const ys = SCENE.items.filter(it => it.name.startsWith('scene_')).map(it => it.y);
+  if (!ys.length){ fxZone = null; return; }
+  const y0 = Math.min(...ys) - 260, y1 = Math.max(...ys) + 160; fxZone = [y0, y1];
+  const TOP = 100000;   // above the scenes and their people, still under the buttons (they are not in .map-fx)
+  // sun: a warm patch every ~650 px, from one side and then the other, breathing slowly, a few motes floating in it
+  for (let y = y1 - 120, side = r() < .5 ? 0 : 1; y > y0; y -= 560 + r() * 180, side ^= 1){
+    const R = 200 + r() * 90, x = side ? mapW - R * .35 : R * .35, motes = [];
+    for (let i = 0; i < 6; i++){ const a = r() * Math.PI * 2, d = r() * R * .6;
+      motes.push(`<i style="left:${(Math.cos(a) * d).toFixed(0)}px;top:${(Math.sin(a) * d * .6).toFixed(0)}px;--mx:${(6 + r() * 14).toFixed(0)}px;--my:${(-14 - r() * 22).toFixed(0)}px;--t:${(6 + r() * 5).toFixed(1)}s;--d:${(-r() * 10).toFixed(1)}s"></i>`); }
+    add('fx-sun', x, y, `<div style="width:${2 * R}px;height:${1.3 * R}px;left:${-R}px;top:${-.65 * R}px;--d:${(-r() * 9).toFixed(1)}s"></div>` + motes.join(''), `z-index:${TOP}`);
+  }
+  // cloud shadows: one every ~600 px, crossing the whole width with the wind (left to right) at ~9 px a second
+  for (let y = y1 - 200 - r() * 200, k = 0; y > y0; y -= 520 + r() * 220, k++){
+    const big = k % 3 !== 1, im = IMG[big ? 'fx_cloud_big' : 'fx_cloud_small']; if (!im || !im.naturalWidth) continue;
+    const w = im.naturalWidth, h = im.naturalHeight, run = mapW + w, t = run / (8 + r() * 3);
+    add('fx-cloud', -w, y, `<img src="${im.src}" alt="" style="width:${w}px;height:${h}px;top:${-h / 2}px">`, `z-index:${TOP + 1};--dx:${run}px;--t:${t.toFixed(0)}s;--d:${(-r() * t).toFixed(0)}s`);
+  }
+  // butterflies: over flowers in the village, one by each of a few of them (not two close together), a loop each
+  const COL = ['#FFFFFF', '#FFE45C', '#9FD8FF', '#FFB65C'], spots = [];
+  for (const it of SCENE.items) if (/flower|bloom/.test(it.name) && it.y > y0 && it.y < y1 && spots.every(p => Math.hypot(p.x - it.x, p.y - it.y) > 230)) spots.push(it);
+  for (const it of spots){
+    const P = [], n = 6, rx = 22 + r() * 16, ry = 12 + r() * 8;
+    for (let i = 0; i < n; i++){ const a = i / n * Math.PI * 2; P.push([Math.cos(a) * rx * (.6 + r() * .6), -16 + Math.sin(a) * ry * (.6 + r() * .6) - r() * 10]); }
+    add('fx-bfly', it.x, it.y - 6, `<div style="offset-path:path('${smoothPath(P, true)}');--t:${(9 + r() * 6).toFixed(1)}s;--d:${(-r() * 9).toFixed(1)}s;--c:${pick(r, COL)}"><i></i><i></i></div>`, `z-index:${Math.round(it.y) + 30}`);
+  }
+}
+// a flock across the screen (every 20–40 s, while the village is on screen) or up from a tree (a tap): birds along
+// smooth paths, the element gone when they are
+function flock(x, y, n, up){
+  const fl = document.createElement('div'); fl.className = 'fx-flock on'; fl.style.cssText = `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;z-index:100002`;
+  const dir = up ? (x < mapW / 2 ? -1 : 1) : (Math.random() < .5 ? 1 : -1);
+  let longest = 0;
+  for (let i = 0; i < n; i++){
+    const P = [], ox = up ? (Math.random() - .5) * 10 : -dir * i * 16, oy = up ? (Math.random() - .5) * 8 : (i % 2 ? 9 : -7) * Math.ceil(i / 2);
+    if (up){ const far = mapW * .7 + 120; for (let k = 0; k <= 4; k++){ const t = k / 4; P.push([ox + dir * far * t * t + dir * 20 * t, oy - 40 * t - 240 * t * t + Math.sin(t * 6 + i) * 6]); } }
+    else { const run = mapW + 120, sx = dir > 0 ? -60 - x : mapW + 60 - x; for (let k = 0; k <= 6; k++){ const t = k / 6; P.push([sx + ox + dir * run * t, oy + Math.sin(t * 5 + i * .7) * 14 - 30 * t]); } }
+    const t = up ? 3.2 + Math.random() : (mapW + 120) / 85, w = 17 + Math.random() * 5; longest = Math.max(longest, t);
+    fl.insertAdjacentHTML('beforeend', `<div style="width:${w.toFixed(0)}px;height:${(w / 2).toFixed(0)}px;offset-path:path('${smoothPath(P, false)}');--t:${t.toFixed(1)}s;--d:${(-Math.random() * .3).toFixed(2)}s;--f:${(.26 + Math.random() * .1).toFixed(2)}s${up ? ';animation-timing-function:ease-in' : ''}">${BIRD}</div>`);
+  }
+  fxEl.appendChild(fl); setTimeout(() => fl.remove(), (longest + .5) * 1000);
+}
+function flocks(){
+  setTimeout(flocks, (20 + Math.random() * 20) * 1000);   // not in fxTimers: a new layout keeps this going
+  const sc = $('#mapScroll');
+  if (reduceMotion || !fxEl || !fxZone || document.hidden || !$('#mapScreen').classList.contains('active')) return;
+  const v0 = sc.scrollTop, v1 = v0 + sc.clientHeight; if (v1 < fxZone[0] || v0 > fxZone[1]) return;
+  flock(0, v0 + sc.clientHeight * (.15 + Math.random() * .5), 3 + Math.floor(Math.random() * 3), false);
+}
+// taps on the map (not on a button): a person or animal there reacts (actor, _poke), a tree lets birds go
+const TREES = new Set(SET.flatMap(s => s.trees));
+let treeRest = new WeakMap();
+$('#map').addEventListener('click', ev => {
+  if (reduceMotion || !fxEl || ev.target.closest('button, .pin')) return;
+  const b = $('#map').getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+  let best = null, bd = 1e9;
+  for (const e of fxEl.querySelectorAll('.fx-live.on')){ if (!e._ground) continue;
+    const [gx, gy] = e._ground(), hw = Math.max(14, (parseFloat(e.style.width) * .5 - 8) / 1.7 + 4), hh = Math.max(24, (parseFloat(e.style.height) - 8) / 1.9);
+    if (Math.abs(x - gx) < hw && y < gy + 8 && y > gy - hh){ const d = Math.hypot(x - gx, (y - gy + hh / 2) * .7); if (d < bd){ bd = d; best = e; } } }
+  if (best && best._poke()) return;
+  if (!fxZone || y < fxZone[0] || y > fxZone[1]) return;   // birds only in the village, like the rest of its atmosphere
+  for (const it of SCENE.items){ if (!TREES.has(it.name)) continue; const m = SPR[it.name]; if (!m) continue;
+    const l = it.x - m.ax * it.s, t = it.y - m.ay * it.s, w = m.w * it.s, h = m.h * it.s;
+    if (x > l + w * .1 && x < l + w * .9 && y > t && y < t + h * .85){
+      if (performance.now() - (treeRest.get(it) || -1e9) < 6000) return;
+      treeRest.set(it, performance.now()); flock(x, t + h * .3, 2 + Math.floor(Math.random() * 2), true); return; } }
+});
+setTimeout(flocks, 8000);
 function fxView(){
   const sc = $('#mapScroll'), y0 = sc.scrollTop - 250, y1 = sc.scrollTop + sc.clientHeight + 250, key = Math.round(y0 / 100) + ':' + Math.round(y1 / 100);
   if (key === fxRange) return; fxRange = key;

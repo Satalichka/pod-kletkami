@@ -373,7 +373,7 @@ window.renderScene = async (sc, opts = {}) => {
       a.o.position.copy(home); face(dirs[0]);
     }
     face(a.it.rotY || 0); cam.clearViewOffset(); cam.layers.set(0);
-    liveMeta.push({file:sheet.file, fw:rw, fh:rh, ox, oy, rows:sheet.rows, dirs, acts:acts.map(([n, , w, span]) => [n, w || 1, span || [2, 6]]),
+    liveMeta.push({file:sheet.file, fw:rw, fh:rh, ox, oy, rows:sheet.rows, dirs, acts:acts.map(([n, , w, span]) => [n, w ?? 1, span || [2, 6]]),
       nodes, edges, home:a.it.rotY !== undefined && roam ? DIRS.reduce((b, d, i) => Math.abs(((d - a.it.rotY + 540) % 360) - 180) < Math.abs(((DIRS[b] - a.it.rotY + 540) % 360) - 180) ? i : b, 0) : 0,
       stepT:+stepT.toFixed(2), kind:a.it.kind});
   }

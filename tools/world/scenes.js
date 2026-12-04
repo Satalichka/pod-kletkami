@@ -44,25 +44,25 @@ const C = {
   woodcut: [{from:STEEL, to:{h:4, s:2.4, l:1.1}}],                           // → a red shirt
 };
 export const P = {   // anim.more: other clip files its acts and its walk come from
-  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.woman, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'Interact', t:.3},
-             live:{acts:[ACT('pick', ['PickUp'], 2), ACT('work', ['Interact'], 2, [2, 4]), ACT('idle', ['Idle_A'], 2, [2, 5])]}, h:22, ...o}),   // picks things up, works, rests
+  woman:   (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.woman, anim:{file:AN('General'), more:[AN('Simulation'), AN('MovementBasic')], clip:'Interact', t:.3},
+             live:{acts:[ACT('pick', ['PickUp'], 2), ACT('work', ['Interact'], 2, [2, 4]), ACT('idle', ['Idle_A'], 2, [2, 5]), ACT('wave', [['Waving', 0, .6]], 0)]}, h:22, ...o}),   // picks things up, works, rests
   womanWalk:(o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.walker, anim:{file:AN('MovementBasic'), more:[AN('General'), AN('Simulation')], clip:'Walking_A', t:.3},
              live:{acts:[ACT('idle', ['Idle_A'], 3, [2, 5]), ACT('look', ['Interact'], 1), ACT('wave', ['Waving'], 1)]}, h:22, ...o}),   // strolls about the square
-  feeder:  (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.feeder, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'Throw', t:.4},
-             live:{acts:[ACT('throw', ['Throw'], 3, [1.4, 4.2]), ACT('scoop', ['PickUp'], 1), ACT('idle', ['Idle_B'], 1, [2, 4])]}, h:22, ...o}),   // scatters grain, scoops more
+  feeder:  (o = {}) => ({src:CH('Mage'), hide:['hat','cape'], cloth:C.feeder, anim:{file:AN('General'), more:[AN('Simulation'), AN('MovementBasic')], clip:'Throw', t:.4},
+             live:{acts:[ACT('throw', ['Throw'], 3, [1.4, 4.2]), ACT('scoop', ['PickUp'], 1), ACT('idle', ['Idle_B'], 1, [2, 4]), ACT('wave', [['Waving', 0, .6]], 0)]}, h:22, ...o}),   // scatters grain, scoops more
   man:     (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('General'), clip:'Idle_A', t:.2}, h:22, ...o}),
   merchant:(o = {}) => ({src:CH('Ranger'), hide:['quiver'], cloth:C.merchant, anim:{file:AN('Simulation'), more:[AN('General')], clip:'Cheering', t:0},
              live:{acts:[ACT('call', ['Cheering'], 2), ACT('wave', ['Waving'], 2), ACT('idle', ['Idle_A'], 2, [2, 5]), ACT('goods', ['Interact'], 1, [1.3, 2.6])]}, h:22, ...o}),   // calls buyers, sorts goods
-  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Tools'), more:[AN('General'), AN('MovementBasic')], clip:'Digging', t:.35},
-             live:{acts:[ACT('dig', ['Digging'], 3, [3, 7]), ACT('pick', ['PickUp'], 1), ACT('idle', ['Idle_A'], 1, [2, 4])]}, h:21, ...o}),
+  farmer:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Tools'), more:[AN('Simulation'), AN('General'), AN('MovementBasic')], clip:'Digging', t:.35},
+             live:{acts:[ACT('dig', ['Digging'], 3, [3, 7]), ACT('pick', ['PickUp'], 1), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('wave', [['Waving', 0, .6]], 0)]}, h:21, ...o}),
   youth:   (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Waving', t:.3}, h:20, ...o}),
   sitter:  (o = {}) => ({src:CH('Rogue'), hide:['cape'], cloth:C.farmer, anim:{file:AN('Simulation'), clip:'Sit_Chair_Idle', t:.4}, h:17, ...o}),
-  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.miller, anim:{file:AN('General'), more:[AN('MovementBasic')], clip:'PickUp', t:0},
-             live:{acts:[ACT('lift', ['PickUp'], 3, [1.3, 4]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('use', ['Use_Item'], 1)]}, h:22, ...o}),   // carries sacks about
-  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.woodcut, anim:{file:AN('Tools'), more:[AN('General')], clip:'Chopping', t:.35},
-             live:{acts:[ACT('chop', ['Chopping'], 3, [3, 8]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('pick', ['PickUp'], 1)]}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
-  fisher:  (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Tools'), clip:'Fishing_Cast', t:0},
-             live:{acts:[ACT('wait', ['Fishing_Idle'], 3, [3, 9]), ACT('bite', ['Fishing_Bite', 'Fishing_Reeling'], 1), ACT('catch', ['Fishing_Catch', 'Fishing_Cast'], 1)]},
+  miller:  (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.miller, anim:{file:AN('General'), more:[AN('Simulation'), AN('MovementBasic')], clip:'PickUp', t:0},
+             live:{acts:[ACT('lift', ['PickUp'], 3, [1.3, 4]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('use', ['Use_Item'], 1), ACT('wave', [['Waving', 0, .6]], 0)]}, h:22, ...o}),   // carries sacks about
+  woodcut: (o = {}) => ({src:CH('Barbarian'), hide:['bearhat'], cloth:C.woodcut, anim:{file:AN('Tools'), more:[AN('Simulation'), AN('General')], clip:'Chopping', t:.35},
+             live:{acts:[ACT('chop', ['Chopping'], 3, [3, 8]), ACT('idle', ['Idle_A'], 1, [2, 4]), ACT('pick', ['PickUp'], 1), ACT('wave', [['Waving', 0, .6]], 0)]}, attach:[{bone:'handslotr', src:AXE}], h:22, ...o}),
+  fisher:  (o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], anim:{file:AN('Tools'), more:[AN('Simulation')], clip:'Fishing_Cast', t:0},
+             live:{acts:[ACT('wait', ['Fishing_Idle'], 3, [3, 9]), ACT('bite', ['Fishing_Bite', 'Fishing_Reeling'], 1), ACT('catch', ['Fishing_Catch', 'Fishing_Cast'], 1), ACT('wave', [['Waving', 0, .6]], 0)]},
              attach:[{bone:'handslotr', proc:'rod'}], h:22, ...o}),   // waits, a bite, reels in, casts again
   shepherd:(o = {}) => ({src:CH('Ranger'), hide:['cape','quiver'], cloth:C.shepherd, anim:{file:AN('Simulation'), more:[AN('General'), AN('MovementBasic')], clip:'Waving', t:0},
              live:{acts:[ACT('wave', ['Waving'], 1), ACT('idle', ['Idle_A'], 3, [2, 5])]}, attach:[{bone:'handslotr', src:STAFF}], h:22, ...o}),   // watches the flock, waves to the player

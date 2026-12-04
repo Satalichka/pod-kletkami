@@ -16,6 +16,7 @@ const EXT = {};   // sprites that are not PNG
 for (const k in SCN){ const m = SCN[k]; SPR['scene_' + k] = {w:m.w, h:m.h, ax:m.ax, ay:m.ay};
   for (const s of (m.fx && m.fx.spin) || []) SPR[s.img] = {w:s.size, h:s.size, ax:s.size / 2, ay:s.size / 2};   // a windmill's sails, turned by the map
   for (const s of (m.fx && m.fx.live) || []) EXT[s.img] = 'webp'; }   // people and animals: a sheet of frames each (map.js, actor)
+for (const k of ['fx_cloud_big', 'fx_cloud_small']) EXT[k] = 'webp';   // cloud shadows (map.js, ambient)
 export const IMG = {};
 export let spritesLoaded = false;
 function sprite(name){ if (!IMG[name]){ const im = new Image(); im.decoding = 'async'; im.src = 'sprites/' + name + '.' + (EXT[name] || 'png'); IMG[name] = im; } return IMG[name]; }
@@ -38,4 +39,4 @@ export const SET = [
   {trees:[...tv(TREES, 'bloom'), 'tree_1_a', 'tree_2_a', 'tree_3_a'], bushes:[...tv(BUSHES, 'bloom'), 'nat_bush_common_flowers'], rocks:['rock_1_a','rock_1_e'], small:['nat_flower_3_group','nat_flower_4_group','nat_bush_common_flowers','bush_3_a_bloom'],
    hero:['b_windmill_yellow','b_home_a_blue','b_home_a_yellow','b_home_b_red'], props:['p_wheelbarrow','p_fence','p_barrel','nat_flower_4_group']}
 ];
-const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...[...((SCN[k].fx && SCN[k].fx.spin) || []), ...((SCN[k].fx && SCN[k].fx.live) || [])].map(s => s.img)])])];
+const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', 'fx_cloud_big', 'fx_cloud_small', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...[...((SCN[k].fx && SCN[k].fx.spin) || []), ...((SCN[k].fx && SCN[k].fx.live) || [])].map(s => s.img)])])];
