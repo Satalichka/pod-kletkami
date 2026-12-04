@@ -410,8 +410,8 @@ button.dwell:active{transform:translateY(1px)}
 .cup svg{width:42px;height:42px}
 .cup.off svg{filter:grayscale(1);opacity:.4}
 /* Gallery: chapters and days, album rewards. */
-.gtabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(46,36,72,.08)}
-.gtab{position:relative;flex:1;padding:7px 2px;border:0;border-radius:10px;background:none;font:600 14px var(--f);color:var(--ink-2);cursor:pointer}
+.gtabs{display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;padding:4px;border-radius:14px;background:rgba(46,36,72,.08)}   /* 6 chapters + «Дни»: two rows of four */
+.gtab{position:relative;min-width:0;padding:7px 2px;border:0;border-radius:10px;background:none;font:600 14px var(--f);color:var(--ink-2);cursor:pointer}
 .gtab.on{background:#fff;color:var(--ink);box-shadow:0 2px 0 rgba(46,36,72,.12)}
 .gtab.dot::after{content:"";position:absolute;right:4px;top:4px;width:9px;height:9px;border-radius:50%;background:var(--red)}
 .ggrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;justify-items:center}
