@@ -45,7 +45,10 @@ export let musicOn = save.music;
 const MUSIC = [
   {root:60, bpm:78, wave:'triangle', cut:2400, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]},   // Утро: C major, I vi IV V
   {root:57, bpm:70, wave:'triangle', cut:1700, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-7, -3, 0], [-3, 0, 4], [-5, -1, 2]]},   // Закат: A major, I IV vi V
-  {root:62, bpm:62, wave:'sine', cut:1300, scale:[0, 3, 5, 7, 10], prog:[[0, 3, 7], [-2, 2, 5], [-4, 0, 3], [-2, 2, 5]]}         // Сумерки: D minor, i VII VI VII
+  {root:62, bpm:62, wave:'sine', cut:1300, scale:[0, 3, 5, 7, 10], prog:[[0, 3, 7], [-2, 2, 5], [-4, 0, 3], [-2, 2, 5]]},        // Сумерки: D minor, i VII VI VII
+  {root:59, bpm:58, wave:'sine', cut:1100, scale:[0, 3, 5, 7, 10], prog:[[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]]},       // Ночь: B minor, i VI III VII
+  {root:64, bpm:66, wave:'sine', cut:2300, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]},      // Зима: E major, I vi IV V, bell-like
+  {root:65, bpm:84, wave:'triangle', cut:2600, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [5, 9, 12], [-3, 0, 4], [-5, -1, 2]]}    // Весна: F major, I IV vi V
 ];
 export const mus = {timer:0, next:0, step:0, ch:0, out:null, bus:null, last:0};
 function acRaw(){
