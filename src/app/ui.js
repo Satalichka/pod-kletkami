@@ -12,7 +12,8 @@ import {sClick, sPop} from './audio.js';
    ========================================================= */
 let popupOnClose = null;
 export const iconBtn = (icon, label, onClick) => ({icon, label, onClick});
-export function openPopup({title, tier = 0, sub = '', html, primary, icons = [], closable = true, back = null, onClose = null}){
+/* `row`: two equal buttons side by side under the main one, [{label, onClick, primary}]; a primary one is coloured. */
+export function openPopup({title, tier = 0, sub = '', html, primary, row = [], icons = [], closable = true, back = null, onClose = null}){
   const m = $('#modal'), p = $('#panel');
   popupOnClose = onClose;
   p.className = 'panel' + (tier === 1 ? ' hard' : tier === 2 ? ' vhard' : '');
@@ -23,6 +24,11 @@ export function openPopup({title, tier = 0, sub = '', html, primary, icons = [],
   const box = p.querySelector('.pactions');
   if (!html) box.style.marginTop = '0';
   if (primary){ const b = document.createElement('button'); b.className = 'btn primary wide'; b.innerHTML = primary.label; b.disabled = !!primary.disabled; b.addEventListener('click', () => { sClick(); primary.onClick(); }); box.appendChild(b); }
+  if (row.length){
+    const r = document.createElement('div'); r.className = 'btn-row';
+    row.forEach(a => { const b = document.createElement('button'); b.className = 'btn' + (a.primary ? ' primary' : ''); b.innerHTML = a.label; b.addEventListener('click', () => { sClick(); a.onClick(b); }); r.appendChild(b); });
+    box.appendChild(r);
+  }
   if (icons.length){
     const row = document.createElement('div'); row.className = 'icon-row';
     icons.forEach(a => { const b = document.createElement('button'); b.className = 'btn round'; b.innerHTML = a.icon; b.setAttribute('aria-label', a.label); b.title = a.label; b.addEventListener('click', () => { sClick(); a.onClick(b); }); row.appendChild(b); });
@@ -74,7 +80,7 @@ export function streakHTML(fresh = -1){
 }
 /* Red and dark-red windows and buttons for popups of hard levels: the kit images with the mint pixels recoloured,
    made once on a canvas. Near-white pixels (the light plate of the window, highlights) keep their colour. */
-const TIERS_KIT = ['window', 'button_medium_normal', 'button_medium_hover', 'button_medium_pressed', 'button_round_normal', 'button_round_pressed'];
+const TIERS_KIT = ['window', 'button_flat_normal', 'button_medium_normal', 'button_medium_hover', 'button_medium_pressed', 'button_round_normal', 'button_round_pressed'];
 export function tintKit(){
   for (const [tier, hue, satMul, lightMul] of [['hard', 354, 1.35, .98], ['vhard', 346, 1.4, .72]]) for (const name of TIERS_KIT) tintImage(name, hue, satMul, lightMul, `--${name}-${tier}`);
 }

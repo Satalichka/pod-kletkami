@@ -297,6 +297,10 @@ button.dwell:active{transform:translateY(1px)}
 .pbody p.credits{margin-top:4px;font:500 13px/1.35 var(--f);color:var(--ink-2)}
 .pactions{display:grid;gap:16px;margin-top:20px;justify-items:center}
 .icon-row{display:flex;justify-content:center;gap:16px}
+.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.btn-row .btn{height:58px;min-width:0;padding:0 6px 2px;font-size:18px}
+.panel.hard .btn-row .btn:not(.primary){border-image-source:var(--button_flat_normal-hard,url(../ui/button_flat_normal.png))}
+.panel.vhard .btn-row .btn:not(.primary){border-image-source:var(--button_flat_normal-vhard,url(../ui/button_flat_normal.png))}
 .wells{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .wells.loot:not([hidden]){animation:heroIn .5s cubic-bezier(.3,1.6,.5,1)}
 /* Picture preview: one size everywhere, in a wooden frame. */
@@ -314,6 +318,10 @@ button.dwell:active{transform:translateY(1px)}
 .hero.chest-closed svg{filter:saturate(.8)}
 .hero.chest-ready svg{animation:wiggle 1.6s ease-in-out infinite;transform-origin:50% 90%}
 .hero.opening svg{animation:chestOpen .75s cubic-bezier(.3,1.8,.5,1)}
+/* Lost all lives: the heart cracks along a zigzag and the halves fall apart. */
+.hero.broken{position:relative}
+.hero.broken .half{position:absolute;inset:0;display:block;clip-path:polygon(0 0,51% 0,51% 24%,43% 41%,56% 57%,45% 75%,50% 100%,0 100%);transform-origin:46% 92%;animation:crackL .55s .5s cubic-bezier(.3,1.7,.5,1) both}
+.hero.broken .half.r{clip-path:polygon(51% 0,100% 0,100% 100%,50% 100%,45% 75%,56% 57%,43% 41%,51% 24%);transform-origin:54% 92%;animation-name:crackR}
 /* Stars: three, the middle one bigger. */
 .stars3{display:flex;justify-content:center;align-items:flex-end;gap:2px}
 .stars3 svg{width:44px;height:44px}
@@ -445,6 +453,8 @@ button.dwell:active{transform:translateY(1px)}
 
 /* ---------- keyframes ---------- */
 @keyframes bump{40%{transform:scale(1.15)}}
+@keyframes crackL{to{transform:translateX(-6px) rotate(-14deg)}}
+@keyframes crackR{to{transform:translateX(6px) rotate(14deg)}}
 @keyframes heartLose{0%{transform:scale(1.5) rotate(-10deg)}60%{transform:scale(.8)}100%{transform:none}}
 @keyframes wiggle{0%,60%,100%{transform:rotate(0)}66%{transform:rotate(-10deg) scale(1.06)}72%{transform:rotate(8deg) scale(1.06)}78%{transform:rotate(-5deg)}84%{transform:rotate(3deg)}}
 @keyframes halo{from{transform:scale(.9);opacity:.9}to{transform:scale(1.35);opacity:0}}

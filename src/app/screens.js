@@ -92,13 +92,14 @@ export function openLose(){
   openPopup({
     title:'Жизни закончились', tier:G.cfg.tier, closable:false,
     html:`
-      <div class="hero">${I.heartOff}</div>
+      <div class="hero broken" aria-hidden="true"><span class="half">${I.heartOff}</span><span class="half r">${I.heartOff}</span></div>
       <p>Картина проявлена на ${pct}%</p>
       <div class="bar"><i style="width:${pct}%"></i></div>
       ${burns ? `<div class="warn">${I.flame}<span>${can ? 'Продолжите, чтобы сохранить серию побед' : 'Серия побед сгорит'}: ${G.streakBefore}</span></div>` : ''}
       <p>${can ? 'Продолжите с того же места с одной жизнью.' : `Чтобы продолжить, нужно ${PRICES.heart} монет. Можно начать уровень заново.`}</p>`,
-    primary: can ? {label:`${I.heart.replace('<svg', '<svg class="i"')} +1 за ${coinIc} ${PRICES.heart}`, onClick:continueGame} : {label:'Начать заново', onClick:restartCurrent},
-    icons:[...(can ? [iconBtn(I.replay, 'Начать заново', restartCurrent)] : []), iconBtn(I.map, 'На карту', () => { closePopup(true); showMap(); })]
+    // With coins: «+1 life» and under it «Again» and «Map» side by side; without: «Again» (coloured) and «Map» side by side.
+    primary: can ? {label:`${I.heart.replace('<svg', '<svg class="i"')} +1 за ${coinIc} ${PRICES.heart}`, onClick:continueGame} : null,
+    row:[{label:'Заново', primary:!can, onClick:restartCurrent}, {label:'На карту', onClick:() => { closePopup(true); showMap(); }}]
   });
 }
 /* Calendar of daily pictures with the monthly cups */
