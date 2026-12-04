@@ -136,9 +136,14 @@ export function generate(opts){
 /* A hidden cell that is provably safe from what the player can see, and the numbers that prove it.
    known: Int8Array(N) — 0 hidden, 1 opened, 2 a blot the player is sure of (a blot hit by mistake, a bonus flag).
    The player's own flags are not trusted: they may be wrong, so they count as hidden.
+   proof lists every number the reasoning used, including those behind blots deduced on the way
+   (the player sees no flag there, so a proof of the last step alone would not convince).
    Returns {cell, proof:[number cells], kind:'done'|'pair'} or null. */
 export function deducibleSafe(grid, adj, known){
   const {N, rows, cols, NB} = grid, k = Int8Array.from(known);
+  // why.get(blot) = the numbers that proved a deduced blot; blots the player already knows have none
+  const why = new Map();
+  const deps = cells => { const out = new Set(); for (const c of cells){ out.add(c); for (const y of NB[c]) if (k[y] === 2 && why.has(y)) why.get(y).forEach(p => out.add(p)); } return [...out]; };
   for (let pass = 0; pass < 40; pass++){
     let prog = false; const cons = [], byIdx = new Map();
     for (let i = 0; i < N; i++){
@@ -146,8 +151,8 @@ export function deducibleSafe(grid, adj, known){
       let need = adj[i]; const u = [];
       for (const y of NB[i]){ if (k[y] === 2) need--; else if (!k[y]) u.push(y); }
       if (!u.length) continue;
-      if (need === 0) return {cell:u[0], proof:[i], kind:'done'};
-      if (need === u.length){ u.forEach(y => k[y] = 2); prog = true; }
+      if (need === 0) return {cell:u[0], proof:deps([i]), kind:'done'};
+      if (need === u.length){ const p = deps([i]); u.forEach(y => { k[y] = 2; why.set(y, p); }); prog = true; }
       else { const c = {i, u, need}; cons.push(c); byIdx.set(i, c); }
     }
     if (prog) continue;
@@ -158,7 +163,7 @@ export function deducibleSafe(grid, adj, known){
         const B = byIdx.get(rr * cols + cc); if (!B) continue;
         const onlyA = A.u.filter(x => !B.u.includes(x)), onlyB = B.u.filter(x => !A.u.includes(x));
         if (onlyA.length === A.u.length || !(onlyA.length + onlyB.length)) continue;
-        if (A.need - B.need === onlyA.length){ if (onlyB.length) return {cell:onlyB[0], proof:[A.i, B.i], kind:'pair'}; onlyA.forEach(y => k[y] = 2); prog = true; }
+        if (A.need - B.need === onlyA.length){ const p = deps([A.i, B.i]); if (onlyB.length) return {cell:onlyB[0], proof:p, kind:'pair'}; onlyA.forEach(y => { k[y] = 2; why.set(y, p); }); prog = true; }
       }
     }
     if (!prog) return null;

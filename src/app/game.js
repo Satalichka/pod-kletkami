@@ -340,7 +340,17 @@ function tutState(){
     T.num = best.i; T.mine = best.hid[0]; T.hidN = best.hid.length;
   }
   if (G.st[T.mine] !== FLAG) return mode === 'flag' ? 'flag' : 'tool-flag';
-  if (T.safe == null){ const d = deducibleSafe(); if (!d) return 'end'; T.safe = d.cell; T.proof = d.proof; T.kind = d.kind; }
+  if (T.safe == null){
+    // Best: a number whose blots all carry a flag already — exactly what «все кляксы найдены» says.
+    // In the tutorial the only flag is the one the hand asked for, so it sits on a blot.
+    for (let i = 0; i < G.N && T.safe == null; i++){
+      if (G.st[i] !== OPEN || !G.adj[i]) continue;
+      const fl = NB[i].filter(y => G.st[y] === FLAG || G.st[y] === BLOT || G.given.has(y)).length, hid = NB[i].filter(y => G.st[y] === HIDDEN);
+      if (fl === G.adj[i] && hid.length){ T.safe = hid[0]; T.proof = [i]; T.kind = 'done'; }
+    }
+    // Otherwise any deduction; its proof may need a chain of numbers, so the text stays plain (kind 'chain').
+    if (T.safe == null){ const d = deducibleSafe(); if (!d) return 'end'; T.safe = d.cell; T.proof = d.proof; T.kind = d.kind === 'done' && d.proof.length === 1 ? 'done' : 'chain'; }
+  }
   if (G.st[T.safe] === HIDDEN) return mode === 'dig' ? 'open' : 'tool-dig';
   return 'end';
 }
@@ -360,7 +370,7 @@ function tutUpdate(){
   T.marks = T.step === 'tool-flag' || T.step === 'flag' ? [T.num] : T.step === 'start' ? [] : T.proof;
   $('.msg-slot').classList.add('tall'); $('#msg').classList.add('tut');
   if (T.step === 'tool-flag' && T.hidN > 1){ say(`Закрытых соседей у этой цифры столько же, сколько клякс, значит, все они кляксы. Включите «Отметить»`, true); tutPlace(); return; }
-  say(T.step === 'open' && T.kind === 'pair' ? 'Здесь чисто. Откройте эту клетку' : TUT_TEXT[T.step], true);
+  say(T.step === 'open' && T.kind !== 'done' ? 'Здесь чисто. Откройте эту клетку' : TUT_TEXT[T.step], true);
   tutPlace();
 }
 export function tutPlace(){
