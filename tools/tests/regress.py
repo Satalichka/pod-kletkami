@@ -24,7 +24,7 @@ def test(name):
 
 test('rules hold on every level, with and without boosters')('''async () => {
   const bad = [];
-  for (let ch = 0; ch < 3; ch++) for (let l = 1; l <= 12; l++) for (const b of [[], ['flags', 'wide', 'life']]){
+  for (let ch = 0; ch < 6; ch++) for (let l = 1; l <= 12; l++) for (const b of [[], ['flags', 'wide', 'life']]){
     __pk.startLevel(ch, l, b); await __pk.begin(Math.floor(__pk.G.N / 2));
     const p = __pk.checkBoard(); if (p.length) bad.push(`${ch * 12 + l}${b.length ? '+boost' : ''}: ${p[0]}`);
   }
@@ -182,7 +182,7 @@ test('the map shows a win when you come back to it')('''async () => { ''' + SLEE
   if (!n2.classList.contains('cur') || n2.getAttribute('aria-label').includes('закрыт')) bad.push('level 2 is not the current one: ' + n2.className);
   if (pin.style.left !== n2.style.left || pin.style.top !== n2.style.top) bad.push('the pin is not on level 2');
   if (document.querySelector('#cta').textContent !== 'Уровень 2') bad.push('button: ' + document.querySelector('#cta').textContent);
-  if (document.querySelectorAll('#map .node').length !== 36 || document.querySelectorAll('#map .pin').length !== 1) bad.push('nodes or pins were added');
+  if (document.querySelectorAll('#map .node').length !== 72 || document.querySelectorAll('#map .pin').length !== 1) bad.push('nodes or pins were added');
   return bad; }''')
 
 test('coming back to the map takes under 30 ms')('''async () => { ''' + SLEEP + '''

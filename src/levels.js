@@ -1,29 +1,36 @@
 /* «Под клетками» — level design: board size, blot density, logical depth, helpers, difficulty tier.
    Pure data and functions, no DOM: used by the page (src/app/*) and by Node tests. */
 
-export const CHAPTER_COUNT = 3, LEVELS = 12;
+export const CHAPTER_COUNT = 6, LEVELS = 12;
 export const SIZES = [
   [[7,7],[8,8],[8,8],[9,9],[9,9],[9,10],[10,11],[10,11],[10,12],[11,12],[11,13],[12,13]],
   [[12,13],[12,14],[12,14],[12,14],[12,15],[12,15],[13,15],[13,15],[13,16],[13,16],[13,16],[13,17]],
-  [[13,17],[14,17],[14,17],[14,17],[14,17],[15,17],[15,18],[15,18],[15,18],[16,18],[16,19],[16,20]]
+  [[13,17],[14,17],[14,17],[14,17],[14,17],[15,17],[15,18],[15,18],[15,18],[16,18],[16,19],[16,20]],
+  // Night, Winter, Spring: the board stays 16×20 (the most a phone takes comfortably); difficulty grows inside it
+  ...Array.from({length:3}, () => Array.from({length:12}, () => [16, 20]))
 ];
 // Hard (1) and very hard (2) levels, the way match-3 games pace them: a spike every few levels, the chapter finale is the hardest.
-export const TIERS = [{6:1, 10:1, 12:2}, {4:1, 8:1, 12:2}, {3:1, 6:1, 9:1, 12:2}];
-// Level number across the whole map: chapter 2 starts at 13, chapter 3 at 25.
+export const TIERS = [{6:1, 10:1, 12:2}, {4:1, 8:1, 12:2}, {3:1, 6:1, 9:1, 12:2}, {3:1, 6:1, 9:1, 12:2}, {3:1, 6:1, 9:1, 12:2}, {3:1, 6:1, 9:1, 12:2}];
+// Level number across the whole map: chapter 2 starts at 13, chapter 3 at 25, … chapter 6 at 61.
 export const gnum = (ch, lvl) => ch * LEVELS + lvl;
 
-/* One difficulty curve over all 36 levels: a new chapter continues where the last one ended, it never resets.
+/* One difficulty curve over all 72 levels: a new chapter continues where the last one ended, it never resets.
    Base density and the number of required deductions only grow; hard levels add a spike on top.
+   Levels 1–36 grow the board; from 37 on the board is 16×20 and density (21.5 → 22%) and logic (10 → 14) grow,
+   finales up to 24.4% and 18. That is the ceiling: from about 25% blots or 20 deductions the generator misses its
+   time budget on some boards (measured 3 Dec 2026: 2–6 of 30 boards at level 72).
    Fields: cols, rows, mines, dens, tier, minAdv/maxAdv (logical depth), rings/fade (tutorial helpers),
    free (free hints), hearts (lives), reward (coins for the first win). */
 export function levelCfg(ch, lvl){
   const g = gnum(ch, lvl), [cols, rows] = SIZES[ch][lvl - 1], tier = TIERS[ch][lvl] || 0;
-  const dens = (g <= LEVELS ? .12 + .045 * (g - 1) / (LEVELS - 1) : .165 + .05 * (g - LEVELS) / (LEVELS * 2)) + tier * .012;
+  const late = g > LEVELS * 3, k = late ? (g - LEVELS * 3 - 1) / (LEVELS * 3 - 1) : 0;   // 0 → 1 over levels 37–72
+  const dens = (g <= LEVELS ? .12 + .045 * (g - 1) / (LEVELS - 1) : late ? .215 + .005 * k : .165 + .05 * (g - LEVELS) / (LEVELS * 2)) + tier * .012;
   const c = {cols, rows, tier, dens, mines:Math.round(cols * rows * dens), maxAdv:99, rings:false, fade:false};
   if (g <= LEVELS){
     c.minAdv = g <= 5 ? 0 : g <= 9 ? 1 : 2; c.maxAdv = g <= 3 ? 0 : 99;
     c.rings = g <= 3; c.fade = g <= 7; c.free = g <= 3 ? 3 : g <= 7 ? 2 : 1; c.hearts = 3;
-  } else { c.minAdv = 3 + Math.round((g - LEVELS - 1) / (LEVELS * 2 - 1) * 7); c.free = g <= LEVELS + 6 ? 1 : 0; c.hearts = 2; }
+  } else if (late){ c.minAdv = 10 + Math.round(k * 4); c.free = 0; c.hearts = 2; }
+  else { c.minAdv = 3 + Math.round((g - LEVELS - 1) / (LEVELS * 2 - 1) * 7); c.free = g <= LEVELS + 6 ? 1 : 0; c.hearts = 2; }
   c.minAdv += tier * 2;
   c.reward = 20 + [0, 10, 25][tier];
   return c;

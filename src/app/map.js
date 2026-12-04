@@ -38,7 +38,10 @@ function nodePos(ch, lvl){
 const MAPPAL = [
   {grass:'#8ED15C', grassD:'#74BF49', grassL:'#AEE57B', tuft:'#5FA83B', bank:'#B98A55', bankD:'#7E5531', water:'#5DCBEE', waterD:'#3AA7DA', foam:'#F2FDFF', road:'#F5E2AB', roadE:'#CFAA6E', stone:['#E2C98E','#FFF3CC'], dots:['#FFFFFF','#FF9EC4','#FFE36E'], lily:'#5DB84A'},
   {grass:'#F2B246', grassD:'#E39A30', grassL:'#F9CD72', tuft:'#CF8320', bank:'#B0703F', bankD:'#743F20', water:'#56C7C7', waterD:'#2E9DA5', foam:'#F1FFFD', road:'#FCEBC0', roadE:'#D5A85F', stone:['#ECD199','#FFF5DA'], dots:['#E8552E','#FFDD55','#C8411F'], lily:'#7FB33C'},
-  {grass:'#5E4DA0', grassD:'#4D3D8B', grassL:'#7A67BA', tuft:'#42347B', bank:'#45387C', bankD:'#2A2156', water:'#3E50AA', waterD:'#27347C', foam:'#B2C2FF', road:'#9384D2', roadE:'#5A4B9C', stone:['#7D6EBF','#B6AAEA'], dots:['#8CF5FF','#C9A8FF','#FFE27A'], lily:'#3E9C86'}
+  {grass:'#5E4DA0', grassD:'#4D3D8B', grassL:'#7A67BA', tuft:'#42347B', bank:'#45387C', bankD:'#2A2156', water:'#3E50AA', waterD:'#27347C', foam:'#B2C2FF', road:'#9384D2', roadE:'#5A4B9C', stone:['#7D6EBF','#B6AAEA'], dots:['#8CF5FF','#C9A8FF','#FFE27A'], lily:'#3E9C86'},
+  {grass:'#22485F', grassD:'#1A3B51', grassL:'#2C5870', tuft:'#143245', bank:'#284866', bankD:'#162E48', water:'#2A4A96', waterD:'#1B3372', foam:'#A6D4FF', road:'#78A3BE', roadE:'#456F8B', stone:['#618CA8','#A3C8DC'], dots:['#FFF3A6','#9CF5E0','#FFFFFF'], lily:'#3E9C86'},
+  {grass:'#D9E7F3', grassD:'#C3D7EA', grassL:'#ECF4FB', tuft:'#A9C1D9', bank:'#9DB5CF', bankD:'#7690AF', water:'#8CCFEE', waterD:'#5AAFDA', foam:'#FFFFFF', road:'#F2F7FC', roadE:'#9FB6CF', stone:['#C6D6E6','#FFFFFF'], dots:['#FFFFFF','#BFDCF7','#A9C9EA'], lily:'#8FBFD6'},
+  {grass:'#9BDA68', grassD:'#83C953', grassL:'#BAEA8A', tuft:'#69B346', bank:'#BE8F5E', bankD:'#855B34', water:'#6CD2F2', waterD:'#43B0E0', foam:'#F4FDFF', road:'#FBE7C2', roadE:'#D8B07A', stone:['#ECD6A4','#FFF6DD'], dots:['#FFFFFF','#FFB3D1','#FFE36E','#C9A8FF'], lily:'#62BC50'}
 ];
 function mixHex(a, b, t){ const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16);
   const c = [16, 8, 0].map(sh => Math.round(((p >> sh) & 255) * (1 - t) + ((q >> sh) & 255) * t)); return `rgb(${c[0]},${c[1]},${c[2]})`; }

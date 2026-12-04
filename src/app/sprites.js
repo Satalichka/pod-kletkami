@@ -30,6 +30,12 @@ export const SET = [
   {trees:[...tv(TREES, 'autumn'), 'h_pine_orange', 'h_pine_yellow'], bushes:tv(BUSHES, 'autumn'), rocks:['rock_1_a','rock_3_d'], small:['h_pumpkin','bush_3_a_autumn','rock_3_d'],
    hero:['b_home_a_yellow','b_tavern_red','b_lumbermill_red','b_windmill_yellow'], props:['p_barrel','p_lumber','p_wheelbarrow','h_pumpkin','p_fence']},
   {trees:[...tv(TREES, 'dusk'), 'tree_bare_1_a_dusk', 'tree_bare_2_a_dusk', 'h_tree_dead_night'], bushes:tv(BUSHES, 'dusk'), rocks:['rock_1_a_dusk','rock_1_e_dusk','rock_3_d_dusk'], small:['h_jack_orange','h_jack_yellow','h_gravemarker_night','bush_3_a_dusk'],
-   hero:['h_crypt_night','b_church_blue_night','b_home_b_red_night','h_arch_gate_night'], props:['h_grave_a_night','h_gravestone_night','h_fence_night','h_jack_orange','p_barrel_night','b_well_blue_night'], lamp:'h_post_lantern_night'}
+   hero:['h_crypt_night','b_church_blue_night','b_home_b_red_night','h_arch_gate_night'], props:['h_grave_a_night','h_gravestone_night','h_fence_night','h_jack_orange','p_barrel_night','b_well_blue_night'], lamp:'h_post_lantern_night'},
+  {trees:tv(TREES, 'moon'), bushes:tv(BUSHES, 'moon'), rocks:['rock_1_a_moon','rock_1_e_moon','rock_3_d_moon'], small:['bush_3_a_moon','rock_3_d_moon','h_lantern_night'],
+   hero:['b_home_a_yellow_night','b_tavern_red_night','b_home_b_red_night','b_church_blue_night'], props:['p_tent_night','p_barrel_night','b_well_blue_night','h_lantern_night'], lamp:'h_post_lantern_night'},
+  {trees:[...tv(TREES, 'snow'), 'tree_bare_1_a_snow', 'tree_bare_2_a_snow'], bushes:tv(BUSHES, 'snow'), rocks:['rock_1_a_snow','rock_1_e_snow','rock_3_d_snow'], small:['bush_3_a_snow','rock_3_d_snow','p_barrel'],
+   hero:['b_home_a_yellow','b_home_b_red','b_tavern_red','b_home_a_blue'], props:['p_lumber','p_barrel','p_fence','p_wheelbarrow']},
+  {trees:[...tv(TREES, 'bloom'), 'tree_1_a', 'tree_2_a', 'tree_3_a'], bushes:[...tv(BUSHES, 'bloom'), 'nat_bush_common_flowers'], rocks:['rock_1_a','rock_1_e'], small:['nat_flower_3_group','nat_flower_4_group','nat_bush_common_flowers','bush_3_a_bloom'],
+   hero:['b_windmill_yellow','b_home_a_blue','b_home_a_yellow','b_home_b_red'], props:['p_wheelbarrow','p_fence','p_barrel','nat_flower_4_group']}
 ];
 const ALL_SPRITES = [...new Set([...SET.flatMap(s => [...s.trees, ...s.bushes, ...s.rocks, ...s.small, ...s.hero, ...s.props, ...(s.lamp ? [s.lamp] : [])]), 'gold_nuggets_gold', 'gold_bars_stack_small_gold', ...Object.keys(SCN).filter(k => WIDE_MAP || !k.endsWith('_wide')).flatMap(k => ['scene_' + k, ...[...((SCN[k].fx && SCN[k].fx.spin) || []), ...((SCN[k].fx && SCN[k].fx.live) || [])].flatMap(s => [s.img, ...(s.walk ? [s.walk.img] : [])])])])];
