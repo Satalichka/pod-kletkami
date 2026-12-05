@@ -217,25 +217,34 @@ function buildScene(){
   for (let ch = 0; ch < CHAPTERS.length; ch++){ const S = SET[ch]; if (!S.lamp) continue;
     for (let l = 1; l <= LEVELS; l++){ const n = nodePos(ch, l), side = n.x < W / 2 ? -1 : 1, x = n.x + side * 60, y = n.y + 8;
       if (x > 16 && x < W - 16 && free(x, y, 40, 44) && !isTaken(x, y, 14)) add(S.lamp, x, y, .5, 14); } }
-  for (let y = totalH - 30; y > 30; y -= 50 + r() * 22){
-    for (const edge of [0, 1]){
-      const x = edge ? W - 4 - r() * 44 * fit : 4 + r() * 44 * fit, S = SET[chapterPick(y, r)];
-      if (!free(x, y, 76, 56) || isTaken(x, y, 30)) continue;
-      add(pick(r, r() < .8 ? S.trees : S.bushes), x, y, (.55 + r() * .22) * TREE, 26);
+  /* Nature over the whole map, evenly (author, 5 Dec): one group per cell of a jittered grid on all free ground —
+     a clump of trees, a bush, or flowers and small things (no rocks: flowers replaced them earlier) — and some cells
+     left as open meadow. Before, trees walled the screen edges and the ground between the road and the river stayed
+     empty on a wide screen. */
+  const CELL = 112, gx = Math.max(3, Math.round(W / CELL)), cw = W / gx;
+  for (let y0 = 40; y0 < totalH - 40; y0 += CELL) for (let k = 0; k < gx; k++){
+    const roll = r();
+    if (roll < .14) continue;   // open meadow
+    for (let t = 0; t < 12; t++){   // on a phone the free ground is narrow: try several spots in the cell
+      const x = (k + .05 + r() * .9) * cw, y = y0 + (.05 + r() * .9) * CELL, S = SET[chapterPick(y, r)];
+      if (roll < .5){   // trees: one to three, a small grove
+        if (!free(x, y, 70, 56) || isTaken(x, y, 26)) continue;
+        const n = 1 + Math.floor(r() * 2.6);
+        for (let m = 0; m < n; m++){ const px = x + (m ? (r() - .5) * 70 : 0), py = y + (m ? (r() - .5) * 34 : 0);
+          if (m && (!free(px, py, 70, 56) || isTaken(px, py, 22))) continue;
+          add(pick(r, r() < .8 ? S.trees : S.bushes), px, py, (.5 + r() * .22) * TREE, 24); }
+      } else if (roll < .7){   // a bush
+        if (!free(x, y, 56, 50) || isTaken(x, y, 20)) continue;
+        add(pick(r, S.bushes), x, y, (.48 + r() * .18) * TREE, 20);
+      } else {   // flowers and small things, two or three together
+        if (!free(x, y, 46, 42) || isTaken(x, y, 10)) continue;
+        for (let m = 0, n = 2 + Math.floor(r() * 2); m < n; m++){ const px = x + (m ? (r() - .5) * 44 : 0), py = y + (m ? (r() - .5) * 22 : 0);
+          if (m && (!free(px, py, 46, 42) || isTaken(px, py, 10))) continue;
+          const nm = pick(r, S.small);   // flowers (nat_*) are rendered bigger than the bushes: about half the scale
+          add(nm, px, py, (.3 + r() * .12) * (nm.startsWith('nat_') ? .55 : 1), 10); }
+      }
+      break;
     }
-  }
-  for (let tries = 0, groves = 0; tries < 900 && groves < totalH / 230; tries++){
-    const cx = 50 + r() * (W - 100), cy = 60 + r() * (totalH - 120);
-    if (!free(cx, cy, 120, 90) || isTaken(cx, cy, 60)) continue;
-    groves++;
-    const S = SET[chapterPick(cy, r)];
-    for (let k = 0; k < 3; k++){ const x = cx + (r() - .5) * 100, y = cy + (r() - .5) * 46; if (free(x, y, 70, 56) && !isTaken(x, y, 24)) add(pick(r, r() < .72 ? S.trees : S.bushes), x, y, (.5 + r() * .22) * TREE, 24); }
-  }
-  for (let i = 0; i < totalH / 55; i++){
-    const x = r() * W, y = 40 + r() * (totalH - 80), S = SET[chapterPick(y, r)];
-    if (!free(x, y, 46, 42) || isTaken(x, y, 10)) continue;
-    const nm = pick(r, S.small);   // flowers (nat_*) are rendered bigger than the bushes: about half the scale
-    add(nm, x, y, (.3 + r() * .12) * (nm.startsWith('nat_') ? .55 : 1), 10);
   }
   items.sort((a, b) => a.y - b.y);
   SCENE = {road, river, bridgeSegs, items, nodes, paths:scenes.paths, placed:scenes.placed};
