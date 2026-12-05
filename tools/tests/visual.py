@@ -98,7 +98,9 @@ STYLES = '''() => {
 def serve(d):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(d)))
+    # The map asks for many sprites at once; the default listen queue (5) drops some of them (connection reset).
+    class Server(http.server.ThreadingHTTPServer): request_queue_size = 128; daemon_threads = True
+    srv = Server(('127.0.0.1', 0), functools.partial(Quiet, directory=str(d)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{srv.server_address[1]}/index.html?dev'
 

@@ -31,7 +31,9 @@ def lan_ip():
 args = sys.argv[1:]
 lan = '--lan' in args
 port = next((int(a) for a in args if a.isdigit()), 8766)
-srv = http.server.ThreadingHTTPServer(('0.0.0.0' if lan else '127.0.0.1', port), functools.partial(NoCache, directory=str(ROOT)))
+# The map asks for many sprites at once; the default listen queue (5) drops some of them (connection reset).
+class Server(http.server.ThreadingHTTPServer): request_queue_size = 128; daemon_threads = True
+srv = Server(('0.0.0.0' if lan else '127.0.0.1', port), functools.partial(NoCache, directory=str(ROOT)))
 print(f'http://127.0.0.1:{port}/')
 if lan:
     ip = lan_ip()
