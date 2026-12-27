@@ -12,6 +12,7 @@ import {dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {endSession, later, onSessionEnd, session} from './session.js';
 import {freeBoosts, isDone, key, persist, save, starsEarned, starsOf} from './save.js';
 import {genWorkerGet, generateAsync} from './gen.js';
+import {tally} from './stats.js';
 import {musicChapter, musicDuck, sBoom, sBrush, sCascade, sClick, sFlag, sHint, sNudge, sPop, sWin} from './audio.js';
 import {PLUS, closePopup} from './ui.js';
 import {renderSide, showScreen} from './map.js';
@@ -153,6 +154,7 @@ function startBoard(spec){
        coinCells:new Set(), coinsFound:0, revives:0, adRevives:0, streakBefore:null,
        // coins lie under the cells only of a board not won yet
        paid:spec.kind === 'daily' ? !save.daily[spec.dk] : spec.fresh, zoomCS:0, small:false};
+  G.row = !G.paid ? 'again' : G.kind === 'daily' ? 'daily' : key(G.ch, G.lvl);   // the row of the counters, stats.js
   NB = G.grid.NB; genWorkerGet();
   const pal = spec.art.pal, gs = $('#gameScreen');
   gs.style.setProperty('--g1', pal.sky[1]); gs.style.setProperty('--g2', shade(pal.hills[2], -.1));
@@ -214,7 +216,7 @@ export function showOpened(list){
   if (list.length) sCascade(maxd + 1, step || 40);
 }
 export function hitMine(i){
-  G.st[i] = BLOT; G.hearts--; G.mistakes++;
+  G.st[i] = BLOT; G.hearts--; G.mistakes++; tally(G.row, {blots:1});
   renderCell(i); sBoom(); fxHit(i);
   if (!reduceMotion){ board.classList.remove('shake'); void board.offsetWidth; board.classList.add('shake'); }
   if (navigator.vibrate) try{ navigator.vibrate(60); }catch(e){}
@@ -235,7 +237,7 @@ export async function begin(i){
   const banned = new Set([i, ...NB[i]]), c = [], rng = E.mulberry32(g.seed ^ 0x27d4eb2f);
   for (let k = 0; k < G.N; k++) if (!G.mine[k] && !banned.has(k)) c.push(k);
   for (let k = 0; G.paid && k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(rng() * c.length), 1)[0]);
-  G.started = true; lastTick = performance.now();
+  G.started = true; lastTick = performance.now(); tally(G.row, {tries:1});
   say('', true); updateHUD();
   if (G.boost.has('flags')){
     const r0 = Math.floor(i / G.cols), c0 = i % G.cols, ms = [];
@@ -299,7 +301,7 @@ export function useHint(){
     i = list[Math.floor(Math.random() * list.length)];
   }
   if (G.free > 0) G.free--; else { save.hints--; persist(); }
-  G.hintsUsed++; act(); hinting = true; sHint(); updateHUD();
+  G.hintsUsed++; tally(G.row, {hints:1}); act(); hinting = true; sHint(); updateHUD();
   const wait = scrollToCells([i, ...(ded ? ded.proof : [])]);
   if (wait) later(wait, () => spotlight(i, ded)); else spotlight(i, ded);
 }
@@ -489,7 +491,7 @@ export function win(){
   }
   reward += G.coinsFound;
   save.coins += reward;   // stars, streak and coins saved now in one write, shown when the reward coins fly in
-  persist();
+  persist(); tally(G.row, {wins:1, got:reward});
   say('Картина проявляется…', true);
   const show = () => {
     const dur = brushReveal();
@@ -508,7 +510,7 @@ export const revivePrice = () => PRICES.revive[Math.min(G.revives, PRICES.revive
 export const canReviveForAd = () => G.adRevives < AD_REVIVES && adReady();
 function lose(){
   if (streakAtStake()){ G.streakBefore = save.streak; save.streak = 0; persist(); }
-  G.over = true; hideNudge();
+  G.over = true; hideNudge(); tally(G.row, {out:1});
   cells.forEach(c => c.classList.remove('ready'));
   updateHUD();
   if (canReviveForAd() || save.coins >= revivePrice()) later(reduceMotion ? 0 : 900, openRevive); else giveUp();
@@ -524,11 +526,11 @@ export function giveUp(){
 }
 export function reviveForCoins(){
   const price = revivePrice(); if (!G.over || save.coins < price) return;
-  save.coins -= price; goOn();
+  save.coins -= price; tally(G.row, {coinLife:1, life:price}); goOn();
 }
 export async function reviveForAd(){
   const g = G; if (!await showAd('life') || G !== g || !G.over) return;
-  G.adRevives++; goOn();
+  G.adRevives++; tally(G.row, {adLife:1}); goOn();
 }
 function goOn(){
   G.revives++;

@@ -404,6 +404,18 @@ button.dwell:active{transform:translateY(1px)}
 .switch[aria-checked="true"]{background:url(../ui/toggle_on.png) center/100% 100% no-repeat}
 .dev{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding-top:12px;border-top:2px dashed var(--paper-edge)}
 .dev small{flex-basis:100%;font:600 12px var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
+.sfacts{display:grid;gap:8px;text-align:left}
+.sfacts div{display:flex;align-items:center;gap:10px}
+.sfacts svg{width:26px;height:26px;flex:0 0 auto}
+.sfacts b{display:block;font:600 16px/1.2 var(--f)}
+.sfacts small{font:500 13px/1.25 var(--f);color:var(--ink-2)}
+.stable{overflow-x:auto}
+.stable table{width:100%;border-collapse:collapse;font:500 13px/1 var(--f);font-variant-numeric:tabular-nums}
+.stable th{font-weight:600;text-align:left}
+.stable td{text-align:right}
+.stable th,.stable td{padding:6px 3px;border-top:1px solid var(--paper-edge);white-space:nowrap}
+.stable thead td,.stable thead th{border-top:0}
+.stable svg{width:16px;height:16px;vertical-align:-3px}
 .dev button{border:0;background:none;padding:4px 2px;font:500 15px var(--f);color:var(--ink-2);text-decoration:underline;text-underline-offset:3px}
 /* A lot of the village: two cards to choose from; the picture of the next step and the three steps. */
 .lotpick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -590,6 +602,9 @@ button.dwell:active{transform:translateY(1px)}
   .btn-row .btn{font-size:16px;gap:5px}
   .item b{font-size:15px}
   .item .btn{padding-inline:6px}
+  .stable table{font-size:12px}
+  .stable th,.stable td{padding-inline:2px}
+  .stable svg{width:14px;height:14px}
   .title b{font-size:17px}
   .g-row1 .dwell{font-size:14px;border-width:0 12px;border-image-width:0 12px;gap:3px}
   .g-row1 .dwell svg{width:20px;height:20px}

@@ -5,6 +5,7 @@
 import {LOTS, LOT_STEPS} from './world.js';
 import {PRICES} from './config.js';
 import {isDone, persist, save} from './save.js';
+import {tally} from './stats.js';
 
 // blot: its level is not done; new: done, but the blot has not been washed off yet; camp: people, no building; built
 export const lotState = id => save.lots[id] ? (save.lots[id].on ? 'built' : 'camp') : isDone(0, LOTS[id].after) ? 'new' : 'blot';
@@ -20,7 +21,7 @@ export const newLot = () => Object.keys(LOTS).find(id => lotState(id) === 'new')
 export const stepPrice = id => { const s = save.lots[id]; return !s || !s.on ? PRICES.lot[0] : s.tier < LOT_STEPS ? PRICES.lot[s.tier] : 0; };
 export function meet(id){ save.lots[id] = {on:'', own:{}, tier:0}; persist(); }
 // Each of these saves at once and says whether it happened; the map catches up (village.js, lotChanged).
-function pay(n){ if (save.coins < n) return false; save.coins -= n; return true; }
+function pay(n){ if (save.coins < n) return false; save.coins -= n; tally('map', {lot:n}); return true; }
 export function putVariant(id, v){   // pays for a variant that is not the player's yet
   const s = save.lots[id]; if (!s || s.on === v || !s.own[v] && !pay(PRICES.lot[0])) return false;
   s.own[v] = 1; s.on = v; s.tier = s.tier || 1; persist(); return true;

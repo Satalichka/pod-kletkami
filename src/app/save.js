@@ -66,7 +66,7 @@ function clean(src){
 /* pk-save of this format or older → use it, cleaned (older formats are upgraded here as they appear).
    pk-save of a newer format (the player went back to an older version of the game) → play from it in memory, never overwrite it.
    No pk-save, or it is unreadable → build it from the old keys and write it. */
-let readOnly = false;
+export let readOnly = false;
 function load(){
   const raw = store.get(SAVE_KEY, null);
   if (raw && typeof raw === 'object' && !Array.isArray(raw) && Number.isFinite(raw.v)){

@@ -12,6 +12,7 @@ import {confetti, confettiAt} from './fx.js';
 import {G, act, burnStreak, canReviveForAd, gameActive, giveUp, openedCount, resetTutorial, restartCurrent, reviveForAd, reviveForCoins, revivePrice, startDaily, startLevel, streakAtStake, updateHUD, useHint} from './game.js';
 import {adReady, showAd, sinceAd} from './ads.js';
 import {later} from './session.js';
+import {resetStats, stats, statsTable, statsText, tally} from './stats.js';
 import {LETTERS, LOTS, LOT_STEPS} from './world.js';
 import {improve, lotState, putVariant, stepPrice} from './lots.js';
 import {lotChanged, paintLot} from './village.js';
@@ -33,7 +34,7 @@ export function openLevel(ch, lvl){
         <span class="bi">${boostIcon(b.id)}</span><span class="bn">${b.name}</span><span class="bp">${free.includes(b.id) ? I.flame : `${coinIc}${b.price}`}</span><span class="tick">${I.check}</span></button>`).join('')}</div></div>` : ''}`,
     primary:{label:'Играть', onClick:() => {
       const cost = BOOSTS_SOLD.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
-      if (cost){ save.coins -= cost; persist(); syncCoins(); }
+      if (cost){ save.coins -= cost; persist(); syncCoins(); tally(best ? 'again' : key(ch, lvl), {boost:cost}); }
       startLevel(ch, lvl, [...picked]);
     }}
   });
@@ -202,7 +203,7 @@ export function openGallery(tab){
   p.querySelectorAll('.gtab').forEach(b => b.addEventListener('click', () => { sClick(); openGallery(b.dataset.t === 'days' ? 'days' : +b.dataset.t); }));
   p.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
     const r = ALBUM_REWARDS.find(x => x.id === b.dataset.claim); save.albums[`${tab}-${r.id}`] = 1; save.hints += r.hints; persist();
-    b.disabled = true; addCoins(r.coins, b); sWin(); confettiAt(b, 80); renderSide();
+    b.disabled = true; addCoins(r.coins, b); tally('map', {album:r.coins}); sWin(); confettiAt(b, 80); renderSide();
     setTimeout(() => openGallery(tab), reduceMotion ? 0 : 1000);
   }));
 }
@@ -234,7 +235,7 @@ export function openShop(){
 // The player asked for a hint and had none: after the ad it is used at once.
 async function hintForAd(){
   const g = G; if (!await showAd('hint')) return;
-  save.hints++; persist(); closePopup(true);
+  save.hints++; persist(); tally(g ? g.row : 'map', {adHint:1}); closePopup(true);
   if (G && G === g && gameActive() && !G.over){ updateHUD(); act(); useHint(); }
 }
 const lack = price => { const n = price - save.coins; return `<p>Не хватает ${n} ${plural(n, 'монеты', 'монет', 'монет')}. Проходите уровни и открывайте сундуки.</p>`; };
@@ -247,7 +248,7 @@ function openConfirm(it){
       <p class="pname">${it.name}</p>
       ${can ? '' : lack(it.price)}`,
     primary:{label:`Купить за ${coinIc} ${it.price}`, disabled:!can, onClick:() => {
-      save.coins -= it.price; save.hints += it.n; persist(); syncCoins(); if (G) updateHUD();
+      save.coins -= it.price; save.hints += it.n; persist(); tally(G ? G.row : 'map', {hint:it.price}); syncCoins(); if (G) updateHUD();
       tone(880, 0, .1, 'square', .03); tone(1320, .08, .25, 'sine', .05);
       openPopup({title:'Готово!', html:`<div class="hero">${I.bulb}</div><p class="pname">+${it.n} ${plural(it.n, 'подсказка', 'подсказки', 'подсказок')}</p>`, primary:{label:'Отлично', onClick:() => { closePopup(true); act(); }}});
     }}
@@ -307,7 +308,7 @@ export function openChest(){
       const btn = p.querySelector('.pactions .btn.primary');
       if (btn.dataset.done){ closePopup(true); renderChest(); return; }
       btn.dataset.done = '1'; btn.disabled = true;
-      save.chests++; save.hints += CHEST_REWARD.hints; addCoins(CHEST_REWARD.coins, $('#chestCoins'), reduceMotion ? 0 : 700);
+      save.chests++; save.hints += CHEST_REWARD.hints; addCoins(CHEST_REWARD.coins, $('#chestCoins'), reduceMotion ? 0 : 700); tally('map', {chest:CHEST_REWARD.coins});
       const hero = p.querySelector('.hero'); hero.classList.remove('chest-ready'); hero.classList.add('opening'); musicDuck(2);
       setTimeout(() => {
         p.querySelector('.loot').hidden = false; confettiAt(hero, 90); sWin();
@@ -326,6 +327,7 @@ export function openSettings(){
     <div class="dev"><small>Для теста прототипа</small>
       <button data-dev="unlock">${save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'}</button>
       <button data-dev="coins">+100 монет</button>
+      <button data-dev="stats">Статистика</button>
       <button data-dev="tut">Обучение заново</button>
       <button data-dev="reset">Сбросить прогресс</button>
     </div>` : ''}
@@ -337,13 +339,42 @@ export function openSettings(){
   }));
   if (!DEV) return;
   p.querySelector('[data-dev="unlock"]').addEventListener('click', e => { save.unlockAll = !save.unlockAll; persist(); e.currentTarget.textContent = save.unlockAll ? 'Закрыть уровни' : 'Открыть все уровни'; renderMap(); });
-  p.querySelector('[data-dev="coins"]').addEventListener('click', e => addCoins(100, e.currentTarget));
+  p.querySelector('[data-dev="coins"]').addEventListener('click', e => { addCoins(100, e.currentTarget); tally('map', {dev:100}); });
+  p.querySelector('[data-dev="stats"]').addEventListener('click', openStats);
   p.querySelector('[data-dev="tut"]').addEventListener('click', () => { resetTutorial(); closePopup(true); openLevel(0, 1); });
   const r = p.querySelector('[data-dev="reset"]');
   r.addEventListener('click', () => {
-    if (r.dataset.armed){ resetSave(); resetTutorial(); syncCoins(); closePopup(true); showMap(); return; }
+    if (r.dataset.armed){ resetSave(); resetStats(); resetTutorial(); syncCoins(); closePopup(true); showMap(); return; }
     r.dataset.armed = '1'; r.textContent = 'Точно? Нажмите ещё раз';
   });
+}
+/* Counters for the author (stats.js), only with ?dev. The icons of the summary are the headings of the table. */
+export function openStats(){
+  const {levels, other, total:t} = statsTable(), num = n => String(Math.round(n * 10) / 10).replace('.', ','), per = (n, d) => d ? num(n / d) : '—';
+  const parts = [['жизни', t.life], ['подсказки', t.hint], ['бонусы', t.boost]].filter(q => q[1]).map(q => q.join(' ')).join(', ');
+  const facts = [
+    [I.grid, 'Попыток', t.tries, `пройдено уровней ${t.wins}, брошено полей ${t.left}`],
+    [BLOTS[0], 'Ошибок', t.blots, `на попытку ${per(t.blots, t.tries)}`],
+    [I.heartOff, 'Проигрышей', t.lost, t.tries ? `${Math.round(t.lost / t.tries * 100)} % попыток` : '—'],
+    [I.heart, 'Продолжений', t.on, `за рекламу ${t.adLife}, за монеты ${t.coinLife}`],
+    [I.bulb, 'Подсказок', t.hints, `из них за рекламу ${t.adHint}`],
+    [I.coin, 'Монет пришло', t.came, `на пройденный уровень ${per(t.came, t.wins)}`],
+    [I.coin, 'Монет ушло', t.spent, `на пройденный уровень ${per(t.spent, t.wins)}${parts ? ': ' + parts : ''}`]];
+  const row = r => `<tr><th>${r.name}</th>${[r.tries, r.blots, r.lost, r.on, r.hints].map(n => `<td>${n || '·'}</td>`).join('')}<td>${r.came ? '+' + r.came : '·'}</td><td>${r.spent ? '−' + r.spent : '·'}</td></tr>`;
+  const p = openPopup({
+    title:'Статистика', back:openSettings,
+    html:`<p>Новые уровни, с ${dayTitle(stats.from.day)}</p>
+      <div class="sfacts">${facts.map(([icon, name, n, more]) => `<div>${icon}<span><b>${name}: ${n}</b><small>${more}</small></span></div>`).join('')}</div>
+      ${levels.length || other.length ? `<div class="stable"><table><thead><tr><th></th>${[I.grid, BLOTS[0], I.heartOff, I.heart, I.bulb].map(i => `<td>${i}</td>`).join('')}<td>${I.coin}+</td><td>${I.coin}−</td></tr></thead><tbody>${[...levels, ...other].map(row).join('')}</tbody></table></div>` : ''}`,
+    primary:{label:'Скопировать всё', onClick:async () => { const ok = await copyText(statsText()); p.querySelector('.pactions .btn').textContent = ok ? 'Скопировано' : 'Не получилось'; }}
+  });
+}
+// The clipboard API works only over https and on this computer; a phone in the home network opens the game over http.
+async function copyText(text){
+  try{ await navigator.clipboard.writeText(text); return true; }catch{ /* the old way below */ }
+  const a = document.createElement('textarea'); a.value = text; a.style.cssText = 'position:fixed;top:0;opacity:0'; $('#panel').appendChild(a); a.select();
+  let ok = false; try{ ok = document.execCommand('copy'); }catch{ /* stays false */ }
+  a.remove(); return ok;
 }
 export function openPause(){
   const risk = streakAtStake() && !G.over;

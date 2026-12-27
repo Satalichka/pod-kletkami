@@ -152,6 +152,41 @@ test('a streak gives a wide start, a hint and flags, never a life')('''async () 
   if (G.hearts !== 2 || G.free !== G.cfg.free + 1) bad.push(`lives ${G.hearts}, free hints ${G.free} of ${G.cfg.free}`);
   return bad; }''')
 
+# The counters behind the prices (stats.js): every coin that comes or goes is in them, so the start plus the counts is the balance.
+STATS = "const stats = () => JSON.parse(localStorage.getItem('pk-stats') || 'null') || {}, row = k => JSON.stringify((stats().rows || {})[k] || {}, Object.keys((stats().rows || {})[k] || {}).sort());"
+PRE['the counters hold every try, blot, life, hint and coin'] = """const done = {}; for (let k = 0; k < 24; k++) done[`${Math.floor(k / 12)}-${k % 12 + 1}`] = 3;
+  localStorage.setItem('pk-save', JSON.stringify({v:2, progress:done, coins:500, hints:0, chests:6, tut:true, lots:{pen:{on:'', own:{}, tier:0}}}));"""
+test('the counters hold every try, blot, life, hint and coin')("""async () => { """ + SLEEP + SAVED + LOSS + STATS + """ const bad = [];
+  const is = (what, k, want) => { const w = JSON.stringify(want, Object.keys(want).sort()); if (row(k) !== w) bad.push(`${what}: ${k} is ${row(k)}, expected ${w}`); };
+  const main = () => $('#panel .pactions .btn.primary');
+  __pk.openLevel(2, 1); $('.boost[data-b="life"]').click(); main().click(); await __pk.begin(80); __pk.showOpened([]);
+  is('a try with a paid booster', '2-1', {tries:1, boost:40});
+  __pk.hitMine(G().mine.findIndex((m, i) => m && !G().st[i])); is('one blot, a life left', '2-1', {tries:1, boost:40, blots:1});
+  await hit(); btn('рекламу').click(); await until(() => !G().over, 6000);
+  await hit(); btn('120').click(); await sleep(50);
+  is('two times out, on for an ad and for coins', '2-1', {tries:1, boost:40, blots:3, out:2, adLife:1, coinLife:1, life:120});
+  __pk.useHint(); $('[data-buy="h1"]').click(); main().click(); await sleep(50); main().click(); __pk.useHint(); await until(() => !__pk.hinting, 4000);
+  __pk.win(); const got = saved().coins - 500 + 40 + 120 + 30;
+  is('won', '2-1', {tries:1, boost:40, blots:3, out:2, adLife:1, coinLife:1, life:120, hint:30, hints:1, wins:1, got});
+  __pk.startLevel(2, 1, []); await __pk.begin(80); __pk.win(); await sleep(50);
+  if (stats().rows.again.wins !== 1 || stats().rows['2-1'].tries !== 1) bad.push('a replay is counted with the new level: ' + row('2-1') + row('again'));
+  __pk.startLevel(2, 2, []); await __pk.begin(80); await hit(); btn('Сдаться').click(); await sleep(50); is('gave up', '2-2', {tries:1, blots:1, out:1});
+  __pk.startLevel(2, 3, []); await __pk.begin(80); __pk.showMap(); is('left', '2-3', {tries:1});
+  __pk.openChest(); main().click(); __pk.openLot('pen'); main().click(); await sleep(50);
+  is('off the board', 'map', {chest:50, lot:40});
+  let sum = stats().from.coins; for (const r of Object.values(stats().rows)) for (const f in r) sum += r[f] * ({got:1, chest:1, album:1, dev:1, life:-1, hint:-1, boost:-1, lot:-1}[f] || 0);
+  if (sum !== saved().coins) bad.push(`by the counters ${sum} coins, in the save ${saved().coins}`);
+  const lines = __pk.statsText().split('\\n').map(l => l.split('\\t')), at = (r, c) => lines.find(l => l[0] === r)[lines[1].indexOf(c)];
+  if (at('25', 'проигрышей') !== '0' || at('26', 'проигрышей') !== '1' || at('27', 'брошено') !== '1' || at('Все новые уровни', 'попыток') !== '3') bad.push('the table: ' + JSON.stringify(lines));
+  __pk.openStats(); if (title() !== 'Статистика' || document.querySelectorAll('.stable tbody tr').length !== 5) bad.push('the window: ' + $('#panel').textContent);
+  return bad; }""")
+
+PRE['counters of the wrong kind are cleaned'] = ("localStorage.setItem('pk-stats', JSON.stringify({v:1, from:{day:'2026-12-01', coins:60, done:0}, rows:{'0-2':{tries:2, blots:-1, wins:'x', foo:3}, x:{tries:1}, daily:7}}));"
+  "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:60, tut:true}));")
+test('counters of the wrong kind are cleaned')("""async () => { """ + STATS + """
+  __pk.startLevel(0, 3, []); await __pk.begin(30); const got = JSON.stringify(stats().rows), want = '{"0-2":{"tries":2},"0-3":{"tries":1}}';
+  return got === want && stats().from.day === '2026-12-01' ? [] : [JSON.stringify(stats())]; }""")
+
 test('a board is never started without a guess-free layout')('''async () => {
   __pk.startLevel(1, 5, []); const G = __pk.G; G.cfg = {...G.cfg, maxAdv:-1};   // nothing can satisfy this: forces the fallback
   await __pk.begin(Math.floor(G.N / 2)); const p = __pk.checkBoard();
@@ -249,6 +284,7 @@ test('a save from a newer version is not overwritten')('''async () => { ''' + SL
   if (document.querySelector('.coins span').textContent !== '500') bad.push('coins on screen: ' + document.querySelector('.coins span').textContent);
   __pk.startLevel(0, 2, []); await __pk.begin(30); __pk.win(); await sleep(100);
   if (localStorage.getItem('pk-save') !== before) bad.push('overwritten: ' + localStorage.getItem('pk-save'));
+  if (localStorage.getItem('pk-stats')) bad.push('counters of a game that is not saved: ' + localStorage.getItem('pk-stats'));
   __pk.showMap(); return bad; }''')
 
 test('the font is our own and nothing is loaded from other sites')('''async () => {
