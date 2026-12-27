@@ -1,5 +1,6 @@
 /* «Под клетками» — procedural pictures under the cells: palettes, chapters, compositions, paintArt. */
 import * as E from '../engine.js';
+import {seasonOf} from '../levels.js';
 import {circ, hexA, mulberry32, pick, shade} from './util.js';
 import {INK} from './icons.js';
 
@@ -38,6 +39,37 @@ export const CHAPTERS = [
    names:{orchard:'Цветущий сад', hills:'Холмы в цвету', lake:'Весеннее озеро', waterfall:'Водопад', village:'Весна в деревне', castle:'Замок в цветах',
     balloons:'Шары над садами', fields:'Мельница весной', sea:'Весеннее море', lighthouse:'Весенний маяк', mountains:'Горы оттаяли', forest:'Лес проснулся'}}
 ];
+/* Years two and three (chapters 7–18): the same six seasons, so the same palettes, with a name of their own and twelve
+   subjects in the order written here, none twice in a chapter. The order avoids the palette a subject already had in
+   that season, so few pairs come back, and those are drawn from another seed. The skating rink (frozen) is winter only. */
+for (const [name, names] of [
+  // the second year
+  ['Рассвет', {balloons:'Первые шары', cabin:'Домик у опушки', orchard:'Сад в росе', fields:'Мельница на холме', waterfall:'Утренний водопад', campfire:'Завтрак у костра',
+    lighthouse:'Маяк на рассвете', hills:'Росистые холмы', sea:'Тихий залив', forest:'Лес просыпается', town:'Город на рассвете', castle:'Утро в замке'}],
+  ['Осень', {balloons:'Шары над осенью', waterfall:'Розовый водопад', lake:'Осеннее озеро', mountains:'Вершины на закате', lighthouse:'Маяк осенью', campfire:'Костёр на закате',
+    village:'Осень в деревне', castle:'Замок в розовом небе', fields:'Мельница осенью', town:'Закат над городком', cabin:'Осенний домик', orchard:'Сад на закате'}],
+  ['Вечер', {campfire:'Вечерний костёр', balloons:'Шары в сумерках', town:'Вечерний городок', cabin:'Домик в сумерках', castle:'Замок под звёздами', village:'Лиловая деревня',
+    mountains:'Синие вершины', forest:'Лес в сумерках', lighthouse:'Маяк под луной', orchard:'Вечерний сад', waterfall:'Синий водопад', hills:'Вечер на холмах'}],
+  ['Полночь', {lake:'Озеро в полночь', cabin:'Домик под сиянием', castle:'Полночный замок', hills:'Холмы под сиянием', mountains:'Звёздные вершины', town:'Городок под сиянием',
+    fields:'Полночная мельница', waterfall:'Водопад под сиянием', sea:'Звёздное море', orchard:'Сад под сиянием', forest:'Полночный лес', campfire:'Костёр под сиянием'}],
+  ['Снегопад', {forest:'Лес в снегопаде', mountains:'Белые вершины', fields:'Мельница в снегу', waterfall:'Ледяной водопад', village:'Розовый снег', frozen:'Зимний каток',
+    balloons:'Шары в снегопаде', town:'Снежный городок', sea:'Морозное море', orchard:'Сад под снегом', castle:'Снежный замок', campfire:'Костёр на снегу'}],
+  ['Капель', {fields:'Весенние поля', town:'Весенний городок', castle:'Весенний замок', waterfall:'Звонкий водопад', lighthouse:'Маяк весной', campfire:'Весенний костёр',
+    orchard:'Яблони в цвету', lake:'Озеро в цвету', forest:'Весенний лес', mountains:'Вершины весной', cabin:'Домик весной', balloons:'Шары над цветами'}],
+  // the third year
+  ['Роса', {mountains:'Ясные вершины', town:'Белый городок', campfire:'Привал на лугу', lighthouse:'Маяк у залива', cabin:'Лесная сторожка', orchard:'Старый сад',
+    lake:'Зеркальное озеро', hills:'Зелёные холмы', castle:'Замок в долине', waterfall:'Лесной водопад', sea:'Парус в заливе', village:'Деревня у дороги'}],
+  ['Янтарь', {town:'Золотой городок', village:'Деревня на закате', balloons:'Янтарные шары', castle:'Розовый замок', sea:'Янтарное море', cabin:'Домик на закате',
+    orchard:'Золотой сад', fields:'Розовые поля', waterfall:'Янтарный водопад', hills:'Малиновые холмы', campfire:'Осенний костёр', forest:'Лес на закате'}],
+  ['Лаванда', {mountains:'Горы под луной', waterfall:'Лавандовый водопад', balloons:'Ночные шары', lighthouse:'Лавандовый маяк', lake:'Озеро под луной', town:'Лавандовый городок',
+    orchard:'Сад под луной', campfire:'Костёр в сумерках', sea:'Море под луной', fields:'Лавандовые поля', village:'Огоньки в окнах', castle:'Лавандовый замок'}],
+  ['Сияние', {cabin:'Звёздный домик', fields:'Сияние над полями', sea:'Лиловое море', mountains:'Северные горы', town:'Звёздный городок', lighthouse:'Северный маяк',
+    campfire:'Ночной привал', hills:'Сияние над холмами', orchard:'Звёздный сад', village:'Северная деревня', waterfall:'Звёздный водопад', balloons:'Северные шары'}],
+  ['Иней', {village:'Деревня в инее', sea:'Студёное море', town:'Городок в инее', lake:'Озеро в снегу', hills:'Розовые сугробы', forest:'Заснеженный лес',
+    cabin:'Домик в инее', balloons:'Шары над сугробами', campfire:'Зимний привал', fields:'Зимняя мельница', waterfall:'Замёрзший водопад', lighthouse:'Маяк в снегу'}],
+  ['Радуга', {waterfall:'Водопад после дождя', village:'Цветущая деревня', hills:'Холмы после дождя', cabin:'Домик в цветах', balloons:'Шары после дождя', castle:'Цветущий замок',
+    lake:'Озеро после дождя', fields:'Цветущие поля', town:'Городок после дождя', orchard:'Розовый сад', campfire:'Костёр после дождя', sea:'Море весной'}]
+]) CHAPTERS.push({name, pals:CHAPTERS[seasonOf(CHAPTERS.length)].pals, comps:Object.keys(names), names});
 export const COMPS = ['hills','lake','village','sea','fields','mountains','forest','lighthouse','castle','balloons'];
 export function levelArt(ch, lvl){
   const C = CHAPTERS[ch];

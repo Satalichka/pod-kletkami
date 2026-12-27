@@ -6,12 +6,12 @@ import {frontier, persist, save, starsEarned} from './save.js';
 import {G, begin, checkBoard, hinting, hitMine, mode, showOpened, startDaily, startLevel, useHint, win} from './game.js';
 import {genWorker} from './gen.js';
 import {mus, setMusic} from './audio.js';
-import {openCalendar, openChapterDone, openChest, openGallery, openLevel, openPause, openSettings, openShop} from './screens.js';
-import {SCENE, renderMap, scrollToNode, showMap} from './map.js';
+import {openCalendar, openChapterDone, openChest, openGallery, openLevel, openLot, openPause, openSettings, openShop} from './screens.js';
+import {SCENE, renderMap, scrollToNode, showMap, storySoon} from './map.js';
 
 /* boot */
 renderMap();
 const start = frontier();
 requestAnimationFrame(() => scrollToNode(start.ch, start.lvl, false));
-if (!starsEarned()) setTimeout(() => openLevel(0, 1), 500);
-if (DEV) window.__pk = { checkBoard, win, hitMine, showOpened, get hinting(){ return hinting; }, get genMode(){ return genWorker ? 'worker' : 'page'; }, begin:i => begin(i), get G(){ return G; }, get mode(){ return mode; }, confetti, openChapterDone, setMusic, get mus(){ return mus; }, get SCENE(){ return SCENE; }, paintArt, PAL, COMPS, startLevel, startDaily, openCalendar, openGallery, setStreak:n => { save.streak = n; persist(); }, openLevel, openShop, openPause, openSettings, openChest, useHint, showMap };
+if (!starsEarned()) setTimeout(() => openLevel(0, 1), 500); else storySoon();
+if (DEV) window.__pk = { checkBoard, win, hitMine, showOpened, get hinting(){ return hinting; }, get genMode(){ return genWorker ? 'worker' : 'page'; }, begin:i => begin(i), get G(){ return G; }, get mode(){ return mode; }, confetti, openChapterDone, setMusic, get mus(){ return mus; }, get SCENE(){ return SCENE; }, paintArt, PAL, COMPS, startLevel, startDaily, openCalendar, openGallery, setStreak:n => { save.streak = n; persist(); }, openLevel, openShop, openPause, openSettings, openChest, openLot, useHint, showMap };

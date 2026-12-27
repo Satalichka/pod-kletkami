@@ -1,4 +1,5 @@
-/* «Под клетками» — popups: level, win, chapter, lose, calendar, gallery, shop, chest, settings, pause. */
+/* «Под клетками» — popups: level, win, chapter, lose, calendar, gallery, shop, a lot of the village, chest, settings, pause. */
+import {SEASONS, seasonOf, yearOf} from '../levels.js';
 import {$, DEV, plural, reduceMotion} from './util.js';
 import {addCoins, showGain, syncCoins} from './economy.js';
 import {BLOTS, I} from './icons.js';
@@ -10,6 +11,9 @@ import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, 
 import {confetti, confettiAt} from './fx.js';
 import {G, act, burnStreak, continueGame, openedCount, resetTutorial, restartCurrent, startDaily, startLevel, streakAtStake, updateHUD} from './game.js';
 import {later} from './session.js';
+import {LETTERS, LOTS, LOT_STEPS} from './world.js';
+import {improve, lotState, putVariant, stepPrice} from './lots.js';
+import {lotChanged, paintLot} from './village.js';
 import {musicDuck, musicOn, sClick, sNudge, sWin, setMusic, setSound, soundOn, tone} from './audio.js';
 
 export function openLevel(ch, lvl){
@@ -75,14 +79,17 @@ export function openWin({stars, reward, cup}){
   requestAnimationFrame(tick);
   later(reduceMotion ? 0 : 900, () => showGain(reward, p.querySelector('#rewardBox')));
 }
-// Chapter finale: the twelve pictures fly together into one wall, with confetti.
+// Chapter finale: the twelve pictures fly together into one wall, with confetti; then they turn over, and on their backs
+// is the artist's letter (world.js, LETTERS), if the chapter has one. «Дальше» before that turns them at once.
 export function openChapterDone(ch, nx){
+  const letter = LETTERS[ch]; let read = !letter;
+  const turn = () => { if (read) return; read = true; p.querySelector('.mosaic').classList.add('turned'); [0, 1, 2, 3].forEach(k => tone(300 + k * 60, k * .07, .06, 'triangle', .04)); };
   const p = openPopup({
     title:`Глава «${CHAPTERS[ch].name}» пройдена!`, closable:false,
-    html:`<div class="mosaic">${Array.from({length:LEVELS}, (_, k) => `<div class="mt" style="animation-delay:${(.15 + k * .09).toFixed(2)}s"><canvas></canvas></div>`).join('')}</div>
-`,
-    primary:{label:'Дальше', onClick:() => nx ? goNext(nx) : (closePopup(true), showMap())}
+    html:`<div class="mosaic">${Array.from({length:LEVELS}, (_, k) => `<div class="mt" style="animation-delay:${(.15 + k * .09).toFixed(2)}s"><canvas></canvas></div>`).join('')}${letter ? `<div class="letter"><p>${letter}</p>${I.dot}</div>` : ''}</div>`,
+    primary:{label:'Дальше', onClick:() => { if (!read){ turn(); return; } if (nx) goNext(nx); else { closePopup(true); showMap(); } }}
   });
+  if (letter) later(3000, () => { if (p.querySelector('.mosaic')) turn(); });
   const tw = Math.floor((Math.min(380, window.innerWidth - 28) - 76) / 4) - 6, th = Math.round(tw * 1.22);
   p.querySelectorAll('.mt canvas').forEach((c, k) => paintThumb(c, levelArt(ch, k + 1), tw, th));
   sWin(); musicDuck(3); setTimeout(() => confetti(160), reduceMotion ? 0 : 1100);
@@ -154,8 +161,14 @@ const rewardChips = r => `${r.coins ? `<span class="chip">${coinIc}${r.coins}</s
 export function openGallery(tab){
   if (tab == null){ const f = frontier(); tab = albumInfo(f.ch).got ? f.ch : Math.max(0, f.ch - 1); }
   const isDays = tab === 'days', month = todayKey().slice(0, 7);
-  const tabs = CHAPTERS.map((c, i) => `<button class="gtab${tab === i ? ' on' : ''}${albumInfo(i).ready.length ? ' dot' : ''}" data-t="${i}">${c.name}</button>`).join('')
+  // Tabs: the six chapters of one year and «Дни». A row of years above them appears once the second year is open.
+  const front = frontier().ch, year = yearOf(isDays ? front : tab), dot = i => albumInfo(i).ready.length > 0;
+  const years = CHAPTERS.map((_, i) => i).filter(i => seasonOf(i) === 0 && levelOpen(i, 1)).map(yearOf);
+  const tabs = CHAPTERS.map((c, i) => yearOf(i) !== year ? '' : `<button class="gtab${tab === i ? ' on' : ''}${dot(i) ? ' dot' : ''}" data-t="${i}">${c.name}</button>`).join('')
     + `<button class="gtab${isDays ? ' on' : ''}" data-t="days">Дни</button>`;
+  const yearTabs = years.length < 2 ? '' : `<div class="gtabs years" style="--n:${years.length}">${years.map(y => {
+    const to = yearOf(front) === y ? front : y * SEASONS, has = y !== year && CHAPTERS.some((_, i) => yearOf(i) === y && dot(i));
+    return `<button class="gtab${y === year ? ' on' : ''}${has ? ' dot' : ''}" data-t="${to}">Год ${y + 1}</button>`; }).join('')}</div>`;
   let body;
   if (isDays){
     const days = Object.keys(save.daily).filter(k => k.startsWith(month) && save.daily[k] > 0 && k <= todayKey()).sort();
@@ -170,7 +183,7 @@ export function openGallery(tab){
         return `<div class="arow${claimed ? ' claimed' : ''}"><span class="frm">${r.id === 'all' ? I.frame : I.star}</span><span class="al">${r.label}<small>${claimed ? 'Получено' : `${have} из ${LEVELS}`}</small></span>
           ${claimed ? `<span class="ok">${I.check}</span>` : ready ? `<button class="btn primary sm" data-claim="${r.id}">Забрать</button>` : `<span class="rw">${rewardChips(r)}</span>`}</div>`; }).join('')}</div>`;
   }
-  const p = openPopup({title:'Галерея', html:`<div class="gtabs">${tabs}</div>${body}`});
+  const p = openPopup({title:'Галерея', html:`${yearTabs}<div class="gtabs">${tabs}</div>${body}`});
   const tw = Math.floor((Math.min(380, window.innerWidth - 28) - 76) / 4) - 8, th = Math.round(tw * 1.22);
   p.querySelectorAll('.gpic[data-l]').forEach(b => { paintThumb(b.querySelector('canvas'), levelArt(tab, +b.dataset.l), tw, th); b.addEventListener('click', () => { sClick(); openPicture({ch:tab, lvl:+b.dataset.l}); }); });
   p.querySelectorAll('.gpic[data-d]').forEach(b => { paintThumb(b.querySelector('canvas'), dailyArt(b.dataset.d), tw, th); b.addEventListener('click', () => { sClick(); openPicture({dk:b.dataset.d}); }); });
@@ -202,6 +215,7 @@ export function openShop(){
   });
   p.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { sClick(); openConfirm(SHOP.find(x => x.id === b.dataset.buy)); }));
 }
+const lack = price => { const n = price - save.coins; return `<p>Не хватает ${n} ${plural(n, 'монеты', 'монет', 'монет')}. Проходите уровни и открывайте сундуки.</p>`; };
 function openConfirm(it){
   const can = save.coins >= it.price;
   openPopup({
@@ -209,7 +223,7 @@ function openConfirm(it){
     html:`
       <div class="hero">${I.bulb}</div>
       <p class="pname">${it.name}</p>
-      ${can ? '' : `<p>Не хватает ${it.price - save.coins} ${plural(it.price - save.coins, 'монеты', 'монет', 'монет')}. Проходите уровни и открывайте сундуки.</p>`}`,
+      ${can ? '' : lack(it.price)}`,
     primary:{label:`Купить за ${coinIc} ${it.price}`, disabled:!can, onClick:() => {
       save.coins -= it.price; save.hints += it.n; persist(); syncCoins(); if (G) updateHUD();
       tone(880, 0, .1, 'square', .03); tone(1320, .08, .25, 'sine', .05);
@@ -217,6 +231,42 @@ function openConfirm(it){
     }}
   });
 }
+/* A lot of the village (lots.js). Nothing built yet: who is to live here, two cards and the price. Built: a picture of the
+   next step and its price; «Заменить» leads back to the two cards. */
+const bodyW = () => Math.min(380, window.innerWidth - 28) - 76;
+const STEP_VERB = ['Построить', 'Обжить', 'Украсить'];
+export function openLot(id){
+  const st = lotState(id); if (st === 'camp') return pickLot(id); if (st !== 'built') return;
+  const s = save.lots[id], V = LOTS[id].variants[s.on], price = stepPrice(id), can = save.coins >= price, w = bodyW() - 16;
+  const p = openPopup({
+    title:V.place,
+    html:`<div class="preview lotpic"><canvas></canvas>${price ? '<span class="tag">Станет так</span>' : ''}</div>
+      <div class="lsteps" role="img" aria-label="Ступень ${s.tier} из ${LOT_STEPS}">${Array.from({length:LOT_STEPS}, (_, k) => `<i class="${k < s.tier ? 'on' : k === s.tier ? 'next' : ''}">${k < s.tier ? I.check : k + 1}</i>`).join('')}</div>
+      ${!price || can ? '' : lack(price)}`,
+    primary:price ? {label:`${STEP_VERB[s.tier]} за ${coinIc} ${price}`, disabled:!can, onClick:() => { if (improve(id)) lotBuilt(id); }} : {label:'Отлично', onClick:() => closePopup()},
+    row:[{label:'Заменить', onClick:() => pickLot(id)}]
+  });
+  p.querySelector('.btn-row').classList.add('one');
+  paintLot(p.querySelector('.lotpic canvas'), id, s.on, Math.min(LOT_STEPS, s.tier + 1), w, Math.round(w * .62));
+}
+function pickLot(id){
+  const s = save.lots[id], V = LOTS[id].variants, w = Math.floor((bodyW() - 10) / 2) - 12; let sel = s.on || Object.keys(V)[0];
+  const p = openPopup({
+    title:'Кого поселим?', back:s.on ? () => openLot(id) : null,
+    html:`<div class="lotpick">${Object.keys(V).map(v => `<button class="lotcard" data-v="${v}"><canvas></canvas><b>${V[v].name}</b><span>${V[v].who}</span><i class="tick">${I.check}</i></button>`).join('')}</div><div class="lack"></div>`,
+    primary:{label:'', onClick:() => { if (sel === s.on){ closePopup(); return; } if (putVariant(id, sel)) lotBuilt(id); }}
+  });
+  const go = p.querySelector('.pactions .btn.primary');
+  const refresh = () => {
+    const free = !!s.own[sel], price = PRICES.lot[0], can = free || save.coins >= price;
+    p.querySelectorAll('.lotcard').forEach(c => { const on = c.dataset.v === sel; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+    go.innerHTML = sel === s.on ? 'Оставить' : free ? 'Поселить' : `Построить за ${coinIc} ${price}`; go.disabled = !can;
+    p.querySelector('.lack').innerHTML = can ? '' : lack(price);
+  };
+  p.querySelectorAll('.lotcard').forEach(c => { paintLot(c.querySelector('canvas'), id, c.dataset.v, s.tier || 1, w, Math.round(w * .74)); c.addEventListener('click', () => { sClick(); sel = c.dataset.v; refresh(); }); });
+  refresh();
+}
+const lotBuilt = id => { syncCoins(); closePopup(true); lotChanged(id); };
 export function openChest(){
   const fill = chestFill();
   if (!chestReady()){

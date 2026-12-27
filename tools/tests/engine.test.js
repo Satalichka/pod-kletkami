@@ -39,7 +39,7 @@ test('solver: a board that needs a guess is rejected', () => {
 for (const {ch, l, g, cfg} of allLevels()){
   test(`level ${g}: ${cfg.cols}×${cfg.rows}, ${cfg.mines} blots, depth ≥ ${cfg.minAdv}`, () => {
     for (const wide of [false, true]){
-      const first = center(cfg), r = E.generate({...cfg, first, wide, seed:1000 + g, budgetMs:3000});
+      const first = center(cfg), r = E.generate({...cfg, first, wide, seed:1000 + g, budgetMs:Infinity, maxTries:12000});   // by tries, not time: the same result on a busy computer
       const grid = E.makeGrid(cfg.rows, cfg.cols);
       assert.deepEqual(E.checkBoard(grid, r.mine, r.adj, first), [], 'classic rule and no guessing');
       assert.equal(r.relaxed, false, 'found a board without relaxing');
@@ -113,14 +113,36 @@ test('a wrong player flag does not mislead the hint', () => {
   assert.ok(h && !r.mine[h.cell]);
 });
 
-test('difficulty curve: sizes and base density never go down; finales are the peaks', () => {
-  const lv = allLevels();
+test('year one, levels 1–72: sizes and base density never go down; finales are the peaks', () => {
+  const lv = allLevels().filter(x => L.yearOf(x.ch) === 0); assert.equal(lv.length, 72);
   for (let k = 1; k < lv.length; k++){
     const a = lv[k - 1].cfg, b = lv[k].cfg;
     assert.ok(b.cols * b.rows >= a.cols * a.rows, `size ${lv[k].g}`);
     assert.ok(b.dens - b.tier * .012 >= a.dens - a.tier * .012 - 1e-9, `base density ${lv[k].g}`);
   }
   for (let ch = 0; ch < L.CHAPTER_COUNT; ch++) assert.equal(L.levelCfg(ch, 12).tier, 2);
+});
+
+test('years two and three, levels 73–216: every chapter is a wave with all kinds of levels', () => {
+  const lv = allLevels().filter(x => L.yearOf(x.ch) > 0).map(x => ({...x, kind:L.kindOf(x.ch, x.l)})); assert.equal(lv.length, 144);
+  for (let ch = L.SEASONS; ch < L.CHAPTER_COUNT; ch++){
+    const c = lv.filter(x => x.ch === ch), kinds = c.map(x => x.kind).join('');
+    assert.match(kinds, /^e.{10}f$/, `chapter ${ch + 1} starts easy and ends with the finale: ${kinds}`);
+    for (const k of 'emhf') assert.ok(kinds.includes(k), `chapter ${ch + 1} has ${k}: ${kinds}`);
+    assert.doesNotMatch(kinds, /[hvf]{2}/, `chapter ${ch + 1}: two hard levels in a row: ${kinds}`);
+    assert.ok(c.every(x => x.cfg.minAdv <= c[11].cfg.minAdv), `chapter ${ch + 1}: the finale is the deepest`);
+    assert.ok(new Set(c.map(x => x.cfg.cols + 'x' + x.cfg.rows)).size >= 9, `chapter ${ch + 1}: boards of many shapes`);
+  }
+  // the kinds never overlap: any easy level is shallower and thinner than any medium one, and so on
+  const of = k => lv.filter(x => k.includes(x.kind)).map(x => x.cfg), min = (a, f) => Math.min(...a.map(f)), max = (a, f) => Math.max(...a.map(f));
+  for (const [a, b] of [['e', 'm'], ['m', 'h'], ['h', 'vf']]) for (const f of ['minAdv', 'dens'])
+    assert.ok(max(of(a), c => c[f]) < min(of(b), c => c[f]), `${f}: ${a} ${max(of(a), c => c[f])} < ${b} ${min(of(b), c => c[f])}`);
+  // colours on the map follow the kind; nothing is harder than level 72, the generator's ceiling
+  const top = L.levelCfg(5, 12);
+  for (const {kind, cfg, g} of lv){
+    assert.equal(cfg.tier, {e:0, m:0, h:1, v:2, f:2}[kind], `tier ${g}`);
+    assert.ok(cfg.minAdv <= top.minAdv && cfg.dens <= top.dens + 1e-9 && cfg.cols <= 16 && cfg.rows <= 20, `level ${g} within the ceiling`);
+  }
 });
 
 test('generation time stays well inside the budget on every level', () => {

@@ -24,7 +24,7 @@ def test(name):
 
 test('rules hold on every level, with and without boosters')('''async () => {
   const bad = [];
-  for (let ch = 0; ch < 6; ch++) for (let l = 1; l <= 12; l++) for (const b of [[], ['flags', 'wide', 'life']]){
+  for (let ch = 0; ch < 18; ch++) for (let l = 1; l <= 12; l++) for (const b of [[], ['flags', 'wide', 'life']]){
     __pk.startLevel(ch, l, b); await __pk.begin(Math.floor(__pk.G.N / 2));
     const p = __pk.checkBoard(); if (p.length) bad.push(`${ch * 12 + l}${b.length ? '+boost' : ''}: ${p[0]}`);
   }
@@ -131,7 +131,7 @@ PRE['old keys are moved into pk-save'] = OLD_SAVE
 PRE['with no hints left the bulb shows a small plus to buy more'] = "localStorage.setItem('pk3-scan', '0');"
 test('old keys are moved into pk-save')('''async () => { ''' + SAVED + '''
   const s = saved(), bad = [];
-  const want = {v:1, progress:{'0-1':3, '0-2':1}, coins:77, hints:4, chests:0, streak:2, daily:{'2026-12-01':2}, cups:{'2026-11':1},
+  const want = {v:2, lots:{pen:{on:'sheep', own:{sheep:1}, tier:1}}, progress:{'0-1':3, '0-2':1}, coins:77, hints:4, chests:0, streak:2, daily:{'2026-12-01':2}, cups:{'2026-11':1},
                 albums:{'0-all':1}, tut:true, sound:false, music:false, unlockAll:true};
   for (const [k, v] of Object.entries(want)) if (JSON.stringify(s[k]) !== JSON.stringify(v)) bad.push(`${k}: ${JSON.stringify(s[k])}, expected ${JSON.stringify(v)}`);
   if ('assist' in s) bad.push('pk3-assist was carried over');
@@ -144,16 +144,43 @@ PRE['broken saves give the defaults'] = ''.join(f"localStorage.setItem('{k}', '{
   ['pk-save', 'pk3-progress', 'pk3-coins', 'pk3-scan', 'pk5-chests', 'pk6-streak', 'pk6-daily', 'pk6-cups', 'pk7-albums', 'pk3-sound', 'pk8-music', 'pk3-unlock'])
 test('broken saves give the defaults')('''async () => { ''' + SAVED + '''
   const s = saved(), bad = [];
-  if (s.v !== 1 || s.coins !== 60 || s.hints !== 1 || JSON.stringify(s.progress) !== '{}' || s.sound !== true || s.music !== true || s.unlockAll !== false)
+  if (s.v !== 2 || JSON.stringify(s.lots) !== '{}' || s.coins !== 60 || s.hints !== 1 || JSON.stringify(s.progress) !== '{}' || s.sound !== true || s.music !== true || s.unlockAll !== false)
     bad.push('save: ' + JSON.stringify(s));
   return bad; }''')
 
 PRE['values of the wrong kind are cleaned'] = ("localStorage.setItem('pk-save', JSON.stringify({v:1, progress:[3], coins:-5, hints:'x', chests:2.7,"
   " streak:null, daily:{'2026-12-01':'3', bad:{}}, cups:'no', albums:{'0-all':true}, tut:'yes', sound:0, music:false, unlockAll:1}));")
 test('values of the wrong kind are cleaned')('''async () => { ''' + SAVED + '''
-  const s = saved(), want = {v:1, progress:{}, coins:0, hints:1, chests:2, streak:0, daily:{'2026-12-01':3}, cups:{}, albums:{},
+  const s = saved(), want = {v:2, lots:{}, progress:{}, coins:0, hints:1, chests:2, streak:0, daily:{'2026-12-01':3}, cups:{}, albums:{},
                              tut:false, sound:true, music:false, unlockAll:false};
   const bad = []; for (const [k, v] of Object.entries(want)) if (JSON.stringify(s[k]) !== JSON.stringify(v)) bad.push(`${k}: ${JSON.stringify(s[k])}, expected ${JSON.stringify(v)}`);
+  return bad; }''')
+
+# Lots of the village (format 2): only known lots and paid variants, a step from 1 to 3.
+PRE['lots of the wrong kind are cleaned'] = ("localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:9, lots:{pen:{on:'mill', own:{hens:1, cows:1}, tier:9},"
+  " field:{on:'farm', own:{}, tier:2}, moon:{on:'x'}}}));")
+test('lots of the wrong kind are cleaned')('''async () => { ''' + SAVED + '''
+  const got = JSON.stringify(saved().lots), want = JSON.stringify({pen:{on:'hens', own:{hens:1}, tier:3}, field:{on:'', own:{}, tier:0}});
+  return got === want ? [] : [`${got}, expected ${want}`]; }''')
+
+# A lot from its blot to the last step: its people come after level 1, a variant and each step are paid once, going back is free.
+PRE['a lot is met, built, improved and changed'] = "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:240, tut:true, lots:{}}));"
+test('a lot is met, built, improved and changed')('''async () => { ''' + SLEEP + SAVED + '''
+  const bad = [], $ = q => document.querySelector(q), until = async (q, ms) => { for (let t = 0; t < ms; t += 50){ if ($(q)) return true; await sleep(50); } return false; };
+  const map = $('#map'), go = () => $('.pactions .btn.primary').click(), is = (what, on, tier, coins) => { const s = saved(), p = s.lots.pen || {};
+    if (p.on !== on || p.tier !== tier || s.coins !== coins) bad.push(`${what}: ${JSON.stringify(p)}, coins ${s.coins}`);
+    if (document.querySelectorAll('.lot-badge').length > 1) bad.push(what + ': more than one badge on the lot'); };
+  for (let t = 0; t < 4000 && !saved().lots.pen; t += 50) await sleep(50);
+  map.click(); if (!await until('.lotpick', 3000)) return ['no window to choose from after the story: ' + JSON.stringify(saved().lots)];
+  is('met', '', 0, 240);
+  go(); await sleep(600); is('built', 'sheep', 1, 200);
+  __pk.openLot('pen'); go(); await sleep(600); is('step 2', 'sheep', 2, 140);
+  __pk.openLot('pen'); if (!$('.pactions .btn.primary').textContent.includes('90')) bad.push('step 3 is not 90: ' + $('.pactions').textContent);
+  go(); await sleep(600); is('step 3', 'sheep', 3, 50);
+  const change = v => { __pk.openLot('pen'); $('.btn-row .btn').click(); $(`.lotcard[data-v="${v}"]`).click(); go(); };
+  change('hens'); await sleep(600); is('changed', 'hens', 3, 10);
+  change('sheep'); await sleep(600); is('changed back for nothing', 'sheep', 3, 10);
+  if (document.querySelectorAll('.fx-blot').length !== 1) bad.push('blots on the map: ' + document.querySelectorAll('.fx-blot').length + ', expected 1');
   return bad; }''')
 
 # A save written by a newer version of the game: play from it, never overwrite it.
@@ -182,8 +209,39 @@ test('the map shows a win when you come back to it')('''async () => { ''' + SLEE
   if (!n2.classList.contains('cur') || n2.getAttribute('aria-label').includes('закрыт')) bad.push('level 2 is not the current one: ' + n2.className);
   if (pin.style.left !== n2.style.left || pin.style.top !== n2.style.top) bad.push('the pin is not on level 2');
   if (document.querySelector('#cta').textContent !== 'Уровень 2') bad.push('button: ' + document.querySelector('#cta').textContent);
-  if (document.querySelectorAll('#map .node').length !== 72 || document.querySelectorAll('#map .pin').length !== 1) bad.push('nodes or pins were added');
+  if (document.querySelectorAll('#map .node').length !== 216 || document.querySelectorAll('#map .pin').length !== 1) bad.push('nodes or pins were added');
   return bad; }''')
+
+# The second year: the road goes on after level 72, the gallery gets a row of years, the pictures on the buttons are painted.
+YEAR = "localStorage.setItem('pk3-progress', JSON.stringify(Object.fromEntries(Array.from({length:%d}, (_, k) => [`${Math.floor(k / 12)}-${k %% 12 + 1}`, 3]))));"
+PRE['after level 72 the road goes on to level 73'] = YEAR % 72
+test('after level 72 the road goes on to level 73')('''async () => { ''' + SLEEP + '''
+  await sleep(500); const bad = [], node = n => document.querySelector(`#map .node[aria-label^="Уровень ${n},"]`);
+  if (document.querySelector('#cta').textContent !== 'Уровень 73') bad.push('button: ' + document.querySelector('#cta').textContent);
+  if (!node(73).classList.contains('cur') || !node(74).classList.contains('locked')) bad.push('73: ' + node(73).className + ', 74: ' + node(74).className);
+  const c = node(72).querySelector('canvas'), px = c && c.getContext('2d').getImageData(70, 54, 1, 1).data;
+  if (!px || !px[3]) bad.push('the picture of level 72 is not painted');
+  __pk.openGallery(); await sleep(300);
+  const t = [...document.querySelectorAll('#panel .gtabs.years .gtab')].map(b => b.textContent).join(',');
+  if (t !== 'Год 1,Год 2') bad.push('years in the gallery: ' + t);
+  document.querySelectorAll('#panel .gtabs.years .gtab')[1].click(); await sleep(300);
+  const names = [...document.querySelectorAll('#panel .gtabs:not(.years) .gtab')].map(b => b.textContent).join(',');
+  if (names !== 'Рассвет,Осень,Вечер,Полночь,Снегопад,Капель,Дни') bad.push('chapters of year 2: ' + names);
+  return bad; }''')
+
+test('the title of every chapter finale fits the screen')('''async () => { ''' + SLEEP + '''
+  const bad = [], panel = document.querySelector('#panel');
+  for (let ch = 0; ch < 18; ch++){
+    __pk.openChapterDone(ch); await sleep(20);
+    const t = panel.querySelector('.ptitle b'), w = panel.offsetWidth, lines = Math.round(t.offsetHeight / (parseFloat(getComputedStyle(t).fontSize) * 1.1));
+    if (w > Math.min(380, innerWidth - 28) || t.scrollWidth > w || lines > 1) bad.push(`${t.textContent}: window ${w}, title ${t.scrollWidth}, lines ${lines}`);
+  }
+  return bad; }''')
+
+PRE['in the first year the gallery has no row of years'] = YEAR % 30
+test('in the first year the gallery has no row of years')('''async () => { ''' + SLEEP + '''
+  __pk.openGallery(0); await sleep(300); const n = document.querySelectorAll('#panel .gtab').length;
+  return !document.querySelector('#panel .gtabs.years') && n === 7 ? [] : [`${n} tabs, years: ${!!document.querySelector('#panel .gtabs.years')}`]; }''')
 
 test('coming back to the map takes under 30 ms')('''async () => { ''' + SLEEP + '''
   __pk.showMap(); const t = [];
@@ -269,32 +327,37 @@ def serve():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{srv.server_address[1]}/index.html?dev'
 
+async def view_checks(browser, url, vw, vh, daily):
+    """All tests at one screen size, one after another in one page; returns how many failed."""
+    failed = 0
+    page = await browser.new_page(viewport={'width': vw, 'height': vh})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    await page.goto(url); await page.evaluate(FRESH); await page.reload(); await page.wait_for_timeout(400)
+    for name, js in TESTS.items():
+        await page.evaluate(FRESH + PRE.get(name, '')); await page.reload(); await page.wait_for_timeout(300)
+        res = await page.evaluate(js)
+        if not res and name in AFTER:
+            await page.reload(); await page.wait_for_timeout(300); res = await page.evaluate(AFTER[name])
+        ok = not res
+        failed += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} [{vw}x{vh}] {name}" + ('' if ok else f": {res[:3]}"), flush=True)
+    daily[vw] = await page.evaluate("sessionStorage.getItem('pk-test-daily') || ''")
+    await page.goto(url.replace('?dev', '')); await page.evaluate(PLAYER_SAVE); await page.reload(); await page.wait_for_timeout(300)
+    res = await page.evaluate(PLAYER); failed += bool(res)
+    print(f"{'FAIL' if res else 'ok  '} [{vw}x{vh}] without ?dev: no debug tools" + (f": {res[:3]}" if res else ''))
+    if errors: failed += 1; print(f'FAIL [{vw}x{vh}] page errors: {errors[:5]}')
+    await page.close()
+    return failed
+
 async def main():
     url = serve(); daily = {}
     exe = os.environ.get('CHROME')
-    failed = 0
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else await p.chromium.launch()
-        for vw, vh in [(375, 812), (1280, 900)]:
-            page = await browser.new_page(viewport={'width': vw, 'height': vh})
-            errors = []
-            page.on('pageerror', lambda e: errors.append(str(e)))
-            await page.goto(url); await page.evaluate(FRESH); await page.reload(); await page.wait_for_timeout(400)
-            for name, js in TESTS.items():
-                await page.evaluate(FRESH + PRE.get(name, '')); await page.reload(); await page.wait_for_timeout(300)
-                res = await page.evaluate(js)
-                if not res and name in AFTER:
-                    await page.reload(); await page.wait_for_timeout(300); res = await page.evaluate(AFTER[name])
-                ok = not res
-                failed += not ok
-                print(f"{'ok  ' if ok else 'FAIL'} [{vw}x{vh}] {name}" + ('' if ok else f": {res[:3]}"))
-            daily[vw] = await page.evaluate("sessionStorage.getItem('pk-test-daily') || ''")
-            await page.goto(url.replace('?dev', '')); await page.evaluate(PLAYER_SAVE); await page.reload(); await page.wait_for_timeout(300)
-            res = await page.evaluate(PLAYER); failed += bool(res)
-            print(f"{'FAIL' if res else 'ok  '} [{vw}x{vh}] without ?dev: no debug tools" + (f": {res[:3]}" if res else ''))
-            if errors: failed += 1; print(f'FAIL [{vw}x{vh}] page errors: {errors[:5]}')
-            await page.close()
-        res = await big_board_checks(browser, url); failed += bool(res)
+        # the phone, the desktop and the touch screen side by side: three pages of their own, nothing shared
+        *views, res = await asyncio.gather(view_checks(browser, url, 375, 812, daily), view_checks(browser, url, 1280, 900, daily), big_board_checks(browser, url))
+        failed = sum(views) + bool(res)
         print(f"{'FAIL' if res else 'ok  '} [375x812 touch] big board: whole at start with a tip, pinch zoom, small map, tap, drag, long press, whole at the win" + (f": {res[:3]}" if res else ''))
         await browser.close()
     same = len(set(daily.values())) == 1 and '' not in daily.values()

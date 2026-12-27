@@ -1,6 +1,7 @@
 /* «Под клетками» — the level map: one continuous scene (road, river, bridges, props), nodes, pin, map header, transitions. */
 import {$, circ, mulberry32, pick, reduceMotion, rrect} from './util.js';
 import {albumClaimable, openChest, openLevel} from './screens.js';
+import {SEASONS, seasonOf} from '../levels.js';
 import {CHAPTERS, levelArt, paintArt} from './art.js';
 import {CHEST_SIZE, LEVELS, TIER_NAMES, gnum, levelCfg, todayKey} from './config.js';
 import {chestFill, chestReady, dailyOpen, frontier, isDone, key, levelOpen, save, starsOf} from './save.js';
@@ -10,7 +11,9 @@ import {G, hideNudge, tutPlace} from './game.js';
 import {I} from './icons.js';
 import {FXS, IMG, SET, SPR, WIDE_MIN, need, spriteReady, spriteSrc} from './sprites.js';
 import {SCN} from './scene-data.js';
-import {REGIONS} from './world.js';
+import {LOTS, REGIONS} from './world.js';
+import {lotScenes, variantScene} from './lots.js';
+import {layoutLots, lotTap, playStory, refreshLots, storyReady} from './village.js';
 import {musicChapter, sClick} from './audio.js';
 import {renderCoins} from './economy.js';
 
@@ -25,16 +28,23 @@ export function renderSide(){ $('#galleryBtn').innerHTML = I.frame + (albumClaim
    chapters blending into each other, 3D props placed on the land.
    ========================================================= */
 const MAPC = {spacing:104, river:70, top:220, bottom:170, blend:260, chunk:500};
-const CROSS = [3, 8, 13, 17, 22, 27, 32];
-              // the river crosses the road after these levels
 const NLEV = CHAPTERS.length * LEVELS;
+// the river crosses the road after these levels; from chapter 7 on, twice a chapter
+const CROSS = [3, 8, 13, 17, 22, 27, 32];
+for (let g = SEASONS * LEVELS; g < NLEV; g += LEVELS) CROSS.push(g + 4, g + 9);
 const nodeYbG = g => MAPC.bottom + (g - 1) * MAPC.spacing + CROSS.filter(c => c < g).length * MAPC.river;
 const totalH = nodeYbG(NLEV) + MAPC.top;
-let mapW = 0, nodeEls = {}, pinEl = null;
+/* New chapters are added at the top and push everything below them down by GROWN px. What is scattered by its place on
+   the map (the river's waves, grass, flowers, trees) is seeded from the bottom or from y - GROWN, so the land already
+   there stays as it was. The village scenes stay too while GROWN is a multiple of SCENE_CELL (6): keep it so. */
+const GROWN = totalH - (nodeYbG(SEASONS * LEVELS) + MAPC.top);
+export let mapW = 0;
+let nodeEls = {}, pinEl = null;
 function nodePos(ch, lvl){
   const g = ch * LEVELS + lvl, amp = Math.min(mapW, 560) * .3;
   return {x: mapW / 2 + Math.sin((g - 1) * .55 + .3) * amp, y: totalH - nodeYbG(g)};
 }
+// Colours of the land, one set per season.
 const MAPPAL = [
   {grass:'#8ED15C', grassD:'#74BF49', grassL:'#AEE57B', tuft:'#5FA83B', bank:'#B98A55', bankD:'#7E5531', water:'#5DCBEE', waterD:'#3AA7DA', foam:'#F2FDFF', road:'#F5E2AB', roadE:'#CFAA6E', stone:['#E2C98E','#FFF3CC'], dots:['#FFFFFF','#FF9EC4','#FFE36E'], lily:'#5DB84A'},
   {grass:'#F2B246', grassD:'#E39A30', grassL:'#F9CD72', tuft:'#CF8320', bank:'#B0703F', bankD:'#743F20', water:'#56C7C7', waterD:'#2E9DA5', foam:'#F1FFFD', road:'#FCEBC0', roadE:'#D5A85F', stone:['#ECD199','#FFF5DA'], dots:['#E8552E','#FFDD55','#C8411F'], lily:'#7FB33C'},
@@ -45,13 +55,13 @@ const MAPPAL = [
 ];
 function mixHex(a, b, t){ const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16);
   const c = [16, 8, 0].map(sh => Math.round(((p >> sh) & 255) * (1 - t) + ((q >> sh) & 255) * t)); return `rgb(${c[0]},${c[1]},${c[2]})`; }
-const chapterEdgeY = ch => (nodePos(ch - 1, LEVELS).y + nodePos(ch, 1).y) / 2;
+const EDGES = CHAPTERS.map((_, ch) => ch ? totalH - (nodeYbG(ch * LEVELS) + nodeYbG(ch * LEVELS + 1)) / 2 : totalH);   // y where chapter ch begins
 function chapterAt(y){
   let c = 0;
-  for (let ch = 1; ch < CHAPTERS.length; ch++){ let t = Math.min(1, Math.max(0, (chapterEdgeY(ch) - y) / (2 * MAPC.blend) + .5)); c += t * t * (3 - 2 * t); }
+  for (let ch = 1; ch < CHAPTERS.length; ch++){ let t = Math.min(1, Math.max(0, (EDGES[ch] - y) / (2 * MAPC.blend) + .5)); c += t * t * (3 - 2 * t); }
   return c;
 }
-function palAt(y, k){ const c = chapterAt(y), i = Math.min(CHAPTERS.length - 1, Math.floor(c)), j = Math.min(CHAPTERS.length - 1, i + 1); return mixHex(MAPPAL[i][k], MAPPAL[j][k], c - i); }
+function palAt(y, k){ const c = chapterAt(y), i = Math.min(CHAPTERS.length - 1, Math.floor(c)), j = Math.min(CHAPTERS.length - 1, i + 1); return mixHex(MAPPAL[seasonOf(i)][k], MAPPAL[seasonOf(j)][k], c - i); }
 const chapterPick = (y, r) => { const c = chapterAt(y), i = Math.floor(c); return Math.min(CHAPTERS.length - 1, r() < c - i ? i + 1 : i); };
 function catmull(P, step){
   const out = [];
@@ -89,6 +99,22 @@ function sceneCells(name){
   const flat = L => { const o = []; for (const [dy, x0, x1] of L) for (let dx = x0; dx <= x1; dx += SCENE_CELL) o.push(dx, dy); return o; };
   return (cellsOf[name] = {body:flat(SCN[name].body), foot:flat(SCN[name].foot)});
 }
+// A lot (world.js, LOTS) takes the room of everything that may ever stand on it: the masks of all its scenes together,
+// so building never moves a tree or a neighbour. suf: '' or '_wide'.
+function lotCells(id, suf){
+  const k = 'lot:' + id + suf; if (cellsOf[k]) return cellsOf[k];
+  const join = part => { const seen = new Set(), o = []; for (const n of lotScenes(id)){ const L = sceneCells(n + suf)[part];
+    for (let i = 0; i < L.length; i += 2){ const q = L[i] + ',' + L[i + 1]; if (!seen.has(q)){ seen.add(q); o.push(L[i], L[i + 1]); } } } return o; };
+  return (cellsOf[k] = {body:join('body'), foot:join('foot')});
+}
+// The box of a lot's room, CSS px from its anchor: x0…x1, y0…y1 on the ground, top: the highest thing that may stand there.
+export function lotBox(it){
+  const {foot, body} = lotCells(it.lot, it.suf), side = (L, k, f) => f(...L.filter((_, i) => i % 2 === k)), h = SCENE_CELL / 2;
+  return {x0:side(foot, 0, Math.min) - h, x1:side(foot, 0, Math.max) + h, y0:side(foot, 1, Math.min) - h, y1:side(foot, 1, Math.max) + h, top:side(body, 1, Math.min) - h};
+}
+export const onScene = (key, it, x, y) => { const B = sceneCells(key).body, h = SCENE_CELL / 2; for (let i = 0; i < B.length; i += 2) if (Math.abs(it.x + B[i] - x) <= h && Math.abs(it.y + B[i + 1] - y) <= h) return true; return false; };
+export const sceneTop = key => sceneCells(key).body.reduce((m, v, i) => i % 2 && v < m ? v : m, 0);
+const itemCells = o => o.lot ? lotCells(o.lot, o.suf) : sceneCells(o.name.slice(6));
 /* Each region scene goes beside its levels: the anchor is searched on a grid between the two nodes, the scene must
    keep its whole picture off the road, the buttons and other scenes, and its lot off the river (a pier is the other
    way round: its wet points must stand in the water). Of the places that fit, the one whose door is about 75 px from
@@ -134,16 +160,18 @@ function placeScenes(occ, road, river, nodes, dist, items){
     // on a wide map the fuller version first, once its picture is here (some scenes exist only wide); if it finds no
     // room, the compact one
     if (sp.minW && mapW < sp.minW) continue;
-    const keys = [mapW >= WIDE_MIN && SCN[sp.name + '_wide'] && sp.name + '_wide', SCN[sp.name] && sp.name].filter(Boolean);
+    const name = sp.lot ? variantScene(sp.lot, Object.keys(LOTS[sp.lot].variants)[0], 1) : sp.name;   // a lot's variants share the door
+    const keys = [mapW >= WIDE_MIN && SCN[name + '_wide'] && name + '_wide', SCN[name] && name].filter(Boolean);
     let best = null, key, m, cells;
-    for (const k of keys){ key = k; m = SCN[k]; cells = sceneCells(k); best = findRoom(sp, m, cells); if (best) break; }
+    for (const k of keys){ key = k; m = SCN[k]; cells = sp.lot ? lotCells(sp.lot, k.slice(name.length)) : sceneCells(k); best = findRoom(sp, m, cells); if (best) break; }
     if (!keys.length) continue;
-    if (!best){ placed.push({name:sp.name, missed:true}); continue; }
+    if (!best){ placed.push({name:sp.lot || sp.name, lot:sp.lot, missed:true}); continue; }
     const {X, Y} = best, path = m.door && scenePath(occ, road, river, nodes, dist, X + m.door[0], Y + m.door[1]);
     const B = cells.body; for (let i = 0; i < B.length; i += 2) occ.mark(X + B[i] + C / 2, Y + B[i + 1] + C / 2, C * .6, C * .6, SCN_BIT);
     if (path){ paths.push(path); for (const p of path) occ.mark(p.x, p.y, 8, 8, PATH_BIT); }
-    items.push({name:'scene_' + key, x:X, y:Y, s:.5});
-    placed.push({name:key, x:X, y:Y, path:!!path});
+    if (sp.lot) items.push({name:'lot_' + sp.lot, lot:sp.lot, suf:key.slice(name.length), x:X, y:Y, s:.5});   // not painted: village.js puts it there
+    else items.push({name:'scene_' + key, x:X, y:Y, s:.5});
+    placed.push({name:sp.lot || key, lot:sp.lot, x:X, y:Y, path:!!path});
   }
   return {placed, paths};
 }
@@ -164,7 +192,7 @@ function scenePath(occ, road, river, nodes, dist, sx, sy){
 }
 export let SCENE = null;
 function buildScene(){
-  const W = mapW, fit = Math.min(1, W / 520), r = mulberry32(4242);
+  const W = mapW, fit = Math.min(1, W / 520);
   const nodes = []; for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++) nodes.push(nodePos(ch, l));
   const road = catmull([{x:nodes[0].x - 40, y:totalH + 120}, ...nodes, {x:nodes[nodes.length - 1].x + 40, y:-120}], 6);
   const roadXAt = y => { let lo = 0, hi = road.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (road[m].y > y) lo = m; else hi = m; } const a = road[lo], b = road[hi], t = (a.y - y) / Math.max(1e-6, a.y - b.y); return a.x + (b.x - a.x) * Math.min(1, Math.max(0, t)); };
@@ -173,7 +201,7 @@ function buildScene(){
   for (let y = totalH + 80; y >= -80; y -= 7){
     let kBelow = crossY.filter(cy => cy > y).length, D = A * (kBelow % 2 ? -1 : 1);
     for (const cy of crossY){ if (Math.abs(y - cy) < hw){ const sb = (crossY.filter(c2 => c2 > cy + hw - 1e-6).length % 2) ? -1 : 1, u = (cy + hw - y) / (2 * hw); D = A * sb * Math.cos(Math.PI * u); } }
-    D += Math.sin(y / 85) * 18 + Math.sin(y / 230) * 22;
+    D += Math.sin((y - GROWN) / 85) * 18 + Math.sin((y - GROWN) / 230) * 22;
     river.push({x:roadXAt(y) + D, y});
   }
   // soften the bends: several box-blur passes over the river's x so no sharp corners remain
@@ -181,25 +209,32 @@ function buildScene(){
     const xs = river.map(p => p.x);
     for (let i = 0; i < river.length; i++){ let sum = 0, n = 0; for (let k = -11; k <= 11; k++){ const j = i + k; if (j < 0 || j >= river.length) continue; sum += xs[j]; n++; } river[i].x = sum / n; }
   }
-  const near = (L, x, y, rad) => { const r2 = rad * rad; for (const p of L){ if (Math.abs(p.y - y) > rad) continue; if ((p.x - x) ** 2 + (p.y - y) ** 2 < r2) return true; } return false; };
+  // is any point of the line within rad of (x, y)? The lines are cut into bands by height, so only the points around y are looked at
+  const BANDH = 64, banded = L => { const B = new Map(); for (const p of L){ const b = Math.floor(p.y / BANDH); B.has(b) ? B.get(b).push(p) : B.set(b, [p]); } return B; };
+  const roadB = banded(road), riverB = banded(river);
+  const near = (B, x, y, rad) => { const r2 = rad * rad;
+    for (let b = Math.floor((y - rad) / BANDH); b <= Math.floor((y + rad) / BANDH); b++) for (const p of B.get(b) || []) if ((p.x - x) ** 2 + (p.y - y) ** 2 <= r2) return true;
+    return false; };
   const dist = (L, x, y, lim = 400) => { let m = lim * lim; for (const p of L){ if (Math.abs(p.y - y) > lim) continue; const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < m) m = d; } return Math.sqrt(m); };
   // bridges: runs of road samples that pass over the river
   const bridges = []; let run = [];
-  for (const p of road){ if (near(river, p.x, p.y, 46)) run.push(p); else if (run.length){ bridges.push(run); run = []; } }
+  for (const p of road){ if (near(riverB, p.x, p.y, 46)) run.push(p); else if (run.length){ bridges.push(run); run = []; } }
   if (run.length) bridges.push(run);
   const bridgeSegs = bridges.map(seg => { const i0 = road.indexOf(seg[0]), i1 = road.indexOf(seg[seg.length - 1]); return road.slice(Math.max(0, i0 - 3), i1 + 4); });
   // props
-  const items = [], taken = [];
+  const items = [], taken = new Map();   // taken: what stands where, by band of height
   const occ = occupancy(W, road, river, nodes);
   const scenes = placeScenes(occ, road, river, nodes, dist, items);
   // trees and the rest keep off the scenes and their paths: their foot off both, a tree's crown off the scenes
-  const isTaken = (x, y, rad) => taken.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2)
+  const crowded = (x, y, rad) => { for (let b = Math.floor((y - 110) / BANDH); b <= Math.floor((y + 110) / BANDH); b++) for (const t of taken.get(b) || []) if ((t.x - x) ** 2 + ((t.y - y) * 1.4) ** 2 < (t.r + rad) ** 2) return true; return false; };
+  const isTaken = (x, y, rad) => crowded(x, y, rad)
     || occ.any(x - rad, y - rad * .7, x + rad, y + rad * .7, SCN_BIT | PATH_BIT) || (rad >= 20 && occ.any(x - rad * .8, y - 120, x + rad * .8, y, SCN_BIT));
   const TREE = 1.2;   // trees and bushes a bit larger than true scale, in step with the village scenes
-  const add = (name, x, y, s, rad) => { items.push({name, x, y, s}); if (rad) taken.push({x, y, r:rad}); };
-  const free = (x, y, roadPad, riverPad) => dist(road, x, y) > roadPad && dist(river, x, y) > riverPad;
+  const add = (name, x, y, s, rad) => { items.push({name, x, y, s}); if (rad){ const b = Math.floor(y / BANDH); taken.has(b) ? taken.get(b).push({x, y, r:rad}) : taken.set(b, [{x, y, r:rad}]); } };
+  const free = (x, y, roadPad, riverPad) => !near(roadB, x, y, roadPad) && !near(riverB, x, y, riverPad);
+  const place = (a, b) => mulberry32((Math.imul(a, 2654435761) ^ Math.imul(b, 40503) ^ 4242) >>> 0);   // each spot has its own dice
   for (let g = 2; g <= NLEV; g += 3){
-    const ch = Math.floor((g - 1) / LEVELS), lvl = (g - 1) % LEVELS + 1, n = nodePos(ch, lvl), S = SET[ch];
+    const ch = Math.floor((g - 1) / LEVELS), lvl = (g - 1) % LEVELS + 1, n = nodePos(ch, lvl), S = SET[seasonOf(ch)], r = place(g, 7);
     if (REGIONS.some(R => R.chapter === ch)) continue;   // a region's chapter has mini-scenes instead
     const sides = n.x < W / 2 ? [1, -1] : [-1, 1];
     let placed = false;
@@ -214,7 +249,7 @@ function buildScene(){
       if (placed) break;
     }
   }
-  for (let ch = 0; ch < CHAPTERS.length; ch++){ const S = SET[ch]; if (!S.lamp) continue;
+  for (let ch = 0; ch < CHAPTERS.length; ch++){ const S = SET[seasonOf(ch)]; if (!S.lamp) continue;
     for (let l = 1; l <= LEVELS; l++){ const n = nodePos(ch, l), side = n.x < W / 2 ? -1 : 1, x = n.x + side * 60, y = n.y + 8;
       if (x > 16 && x < W - 16 && free(x, y, 40, 44) && !isTaken(x, y, 14)) add(S.lamp, x, y, .5, 14); } }
   /* Nature over the whole map, evenly (author, 5 Dec): one group per cell of a jittered grid on all free ground —
@@ -222,11 +257,13 @@ function buildScene(){
      left as open meadow. Before, trees walled the screen edges and the ground between the road and the river stayed
      empty on a wide screen. */
   const CELL = 112, gx = Math.max(3, Math.round(W / CELL)), cw = W / gx;
-  for (let y0 = 40; y0 < totalH - 40; y0 += CELL) for (let k = 0; k < gx; k++){
-    const roll = r();
+  // from the bottom row up, each cell with its own dice: a chapter added on top changes nothing below it
+  const y00 = (40 + GROWN) % CELL;
+  for (let row = Math.floor((totalH - 41 - y00) / CELL); row >= 0; row--) for (let k = 0; k < gx; k++){
+    const y0 = y00 + row * CELL, r = place(Math.round((totalH - y0) / CELL), k), roll = r();
     if (roll < .14) continue;   // open meadow
     for (let t = 0; t < 12; t++){   // on a phone the free ground is narrow: try several spots in the cell
-      const x = (k + .05 + r() * .9) * cw, y = y0 + (.05 + r() * .9) * CELL, S = SET[chapterPick(y, r)];
+      const x = (k + .05 + r() * .9) * cw, y = y0 + (.05 + r() * .9) * CELL, S = SET[seasonOf(chapterPick(y, r))];
       if (roll < .5){   // trees: one to three, a small grove
         if (!free(x, y, 70, 56) || isTaken(x, y, 26)) continue;
         const n = 1 + Math.floor(r() * 2.6);
@@ -247,7 +284,9 @@ function buildScene(){
     }
   }
   items.sort((a, b) => a.y - b.y);
-  SCENE = {road, river, bridgeSegs, items, nodes, paths:scenes.paths, placed:scenes.placed};
+  // is the ground free within rad of a point: no road, river, button, scene or path (village.js, for Точка)
+  const bare = (x, y, rad) => !occ.any(x - rad, y - rad * .7, x + rad, y + rad * .5, ROAD_BIT | BANK_BIT | NODE_BIT | SCN_BIT | PATH_BIT | OUT_BIT);
+  SCENE = {road, river, bridgeSegs, items, nodes, paths:scenes.paths, placed:scenes.placed, bare};
 }
 function vgrad(ctx, top, h, key){ const g = ctx.createLinearGradient(0, top, 0, top + h); for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, palAt(top + h * i / 12, key)); return g; }
 function drawBridge(ctx, seg){
@@ -274,13 +313,13 @@ function paintChunk(ctx, W, top, h){
   // the scatter (grass patches, tufts, dots, ripples, lilies, stones) is seeded by where it is on the map, not by the
   // chunk: each chunk draws all of it that reaches into it, so it runs on across the chunks' seams
   const seed = (k, salt) => mulberry32((Math.imul(k, 2654435761) ^ salt) >>> 0), BAND = 250;
-  const bands = (pad, f) => { for (let b = Math.floor((top - pad) / BAND); b * BAND < top + h + pad; b++) f(b * BAND, b); };
+  const bands = (pad, f) => { for (let b = Math.floor((top - GROWN - pad) / BAND); b * BAND + GROWN < top + h + pad; b++) f(b * BAND + GROWN, b); };
   ctx.save(); ctx.translate(0, -top); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.fillStyle = vgrad(ctx, top, h, 'grass'); ctx.fillRect(0, top, W, h);
   bands(60, (y0, b) => { const r = seed(b, 11); for (let i = 0; i < BAND / 20; i++){ const y = y0 + r() * BAND; ctx.fillStyle = palAt(y, r() < .5 ? 'grassD' : 'grassL'); ctx.globalAlpha = .35; ctx.beginPath(); ctx.ellipse(r() * W, y, 50 + r() * 130, 18 + r() * 38, 0, 0, Math.PI * 2); ctx.fill(); } });
   ctx.globalAlpha = 1; ctx.lineWidth = 2;
   bands(10, (y0, b) => { const r = seed(b, 22); for (let i = 0; i < BAND / 5; i++){ const x = r() * W, y = y0 + r() * BAND; ctx.strokeStyle = palAt(y, 'tuft'); ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x - 1.5, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + .5, y - 7); ctx.moveTo(x + 3, y); ctx.lineTo(x + 4, y - 4); ctx.stroke(); } });
-  bands(5, (y0, b) => { const r = seed(b, 33); for (let i = 0; i < BAND / 8; i++){ const y = y0 + r() * BAND; ctx.fillStyle = pick(r, MAPPAL[chapterPick(y, r)].dots); circ(ctx, r() * W, y, 1.4 + r() * 1.6); ctx.fill(); } });
+  bands(5, (y0, b) => { const r = seed(b, 33); for (let i = 0; i < BAND / 8; i++){ const y = y0 + r() * BAND; ctx.fillStyle = pick(r, MAPPAL[seasonOf(chapterPick(y, r))].dots); circ(ctx, r() * W, y, 1.4 + r() * 1.6); ctx.fill(); } });
   const riv = S.river.filter(inView), i0 = S.river.indexOf(riv[0]);
   if (riv.length > 1){
     ctx.save(); ctx.translate(0, 7); ctx.strokeStyle = vgrad(ctx, top, h, 'bankD'); ctx.lineWidth = 86; tracePath(ctx, riv); ctx.stroke(); ctx.restore();
@@ -306,7 +345,7 @@ function paintChunk(ctx, W, top, h){
     ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 18; tracePath(ctx, road); ctx.stroke();
     for (let i = 0; i < road.length - 1; i++){
       const r = seed(j0 + i, 66); if (r() < .4) continue;
-      const p = road[i], q = road[i + 1], ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, off = (r() - .5) * 40, st = MAPPAL[chapterPick(p.y, r)].stone;
+      const p = road[i], q = road[i + 1], ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, off = (r() - .5) * 40, st = MAPPAL[seasonOf(chapterPick(p.y, r))].stone;
       ctx.fillStyle = pick(r, st); ctx.beginPath(); ctx.ellipse(p.x + Math.cos(ang) * off, p.y + Math.sin(ang) * off, 2.5 + r() * 3.5, 1.8 + r() * 2, r() * 3, 0, Math.PI * 2); ctx.fill();
     }
   }
@@ -329,12 +368,22 @@ export function renderChest(){
 /* The map is made once: chunks of the scene, a button per level and the pin. The scene is painted again only when
    the width changes, and all of it is made anew once more when the sprites arrive. Coming back to the map only
    updates the nodes, the pin and the header. */
-const thumbs = {};   // level key → its 140×108 picture: it never changes, so it is painted once
+/* Level key → its 140×108 picture: it never changes, so it is painted once, and only when its button first comes
+   within NEAR px of the screen (thumbView): a player far along the map does not wait for two hundred of them. */
+const thumbs = {}, thumbQ = new Map();   // thumbQ: canvases not painted yet → [chapter, level]
 function thumb(ch, l){
   const k = key(ch, l); if (thumbs[k]) return thumbs[k];
-  const cf = levelCfg(ch, l), tw = 140, th = Math.round(tw * cf.rows / cf.cols), tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th; paintArt(tmp.getContext('2d'), tw, th, levelArt(ch, l));
-  const c = document.createElement('canvas'); c.width = 140; c.height = 108; const sh = Math.min(th, tw * 108 / 140); c.getContext('2d').drawImage(tmp, 0, (th - sh) / 2, tw, sh, 0, 0, 140, 108);
+  const c = document.createElement('canvas'); c.width = 140; c.height = 108; thumbQ.set(c, [ch, l]);
   return (thumbs[k] = c);
+}
+function thumbView(){
+  if (!thumbQ.size) return;
+  const sc = $('#mapScroll'), v0 = sc.scrollTop - NEAR, v1 = sc.scrollTop + sc.clientHeight + NEAR;
+  for (const [c, [ch, l]] of thumbQ){ const {y} = nodePos(ch, l); if (y > v0 && y < v1){ thumbQ.delete(c); paintThumb(c, ch, l); } }
+}
+function paintThumb(c, ch, l){
+  const cf = levelCfg(ch, l), tw = 140, th = Math.round(tw * cf.rows / cf.cols), tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th; paintArt(tmp.getContext('2d'), tw, th, levelArt(ch, l));
+  const sh = Math.min(th, tw * 108 / 140); c.getContext('2d').drawImage(tmp, 0, (th - sh) / 2, tw, sh, 0, 0, 140, 108);
 }
 let regions = [];
 const nodeState = {};   // level key → what its button shows now: rebuilt only when this changes
@@ -360,7 +409,7 @@ function createMap(){
    Until painted, a chunk shows its grass colour. */
 const NEAR = 1200, FAR = 3000;
 let chunkGen = 0, chunkQ = [], chunkRaf = 0;
-const chunkNames = R => [...new Set(SCENE.items.filter(it => it.y >= R.top - 240 && it.y <= R.top + R.h + 260).map(it => it.name))];
+const chunkNames = R => [...new Set(SCENE.items.filter(it => !it.lot && it.y >= R.top - 240 && it.y <= R.top + R.h + 260).map(it => it.name))];
 function paintOne(R){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5), c = R.c;
   c.width = Math.round(mapW * dpr); c.height = Math.round(R.h * dpr);
@@ -387,7 +436,7 @@ function chunkView(){
 function paintRegions(){
   chunkGen++; chunkQ = [];
   for (const R of regions){ R.on = false; R.c.width = R.c.height = 0; R.c.style.background = palAt(R.top + R.h / 2, 'grass'); }
-  requestAnimationFrame(() => requestAnimationFrame(chunkView));   // after the scroll to the current level (main.js)
+  requestAnimationFrame(() => requestAnimationFrame(() => { chunkView(); thumbView(); }));   // after the scroll to the current level (main.js)
 }
 // What moves on the map (iterations 5–6): a windmill's sails, people and animals at their work, chimney smoke, rings
 // on the water by a pier, glints on the river. DOM over the painted chunks, CSS animations of transform and opacity only; an item animates only near the
@@ -396,8 +445,8 @@ function paintRegions(){
 let fxEl = null, fxItems = [], fxRange = '';
 // is (x, y) on the scene drawn by map item o (its body mask)? Smoke does not rise into the scene behind a chimney.
 function sceneHit(o, x, y){
-  if (!o.name.startsWith('scene_')) return false;
-  const B = sceneCells(o.name.slice(6)).body, h = SCENE_CELL / 2;
+  if (!o.lot && !o.name.startsWith('scene_')) return false;
+  const B = itemCells(o).body, h = SCENE_CELL / 2;
   for (let i = 0; i < B.length; i += 2) if (Math.abs(o.x + B[i] - x) <= h && Math.abs(o.y + B[i + 1] - y) <= h) return true;
   return false;
 }
@@ -418,7 +467,7 @@ function actor(e, s, r, sy){
   const rowOf = (act, d) => s.rows.find(q => q[0] === act && q[1] === d) || s.rows.find(q => q[0] === act && q[1] === FRONT[d]) || s.rows.find(q => q[0] === act);
   function show(q){ img.style.top = -q[2] * s.h + 'px'; e.style.setProperty('--n', q[3]); e.style.setProperty('--fw', s.w + 'px'); e.style.setProperty('--t', q[4] + 's');
     img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; return q; }
-  const later = (f, sec) => { pend = fxAfter(f, sec); };
+  const later = (f, sec) => { pend = fxAfter(() => { if (e.isConnected) f(); }, sec); };   // gone from the map (a lot rebuilt): it stops
   const live = () => e.classList.contains('on') && $('#mapScreen').classList.contains('active') && !document.hidden;
   const go = (j, d, then) => { const [x, y] = s.nodes[j], cy = s.nodes[node][1]; show(rowOf('walk', d));
     e.style.zIndex = Math.round(sy + Math.max(y, cy)); e.style.transition = `transform ${s.step}s linear`;
@@ -445,37 +494,47 @@ function actor(e, s, r, sy){
     clearTimeout(pend); fxTimers.delete(pend); const q = show(rowOf(react, dir)); dir = q[1]; later(next, q[4] * 2); return true; };
   show(rowOf(s.acts[0][0], dir)); later(next, r() * 3);
 }
+// One moving thing on the map; own: whose it is, so a lot can be taken off the map and put back (dropFx).
+export function addFx(cls, x, y, html, style = '', own = ''){
+  const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html;
+  fxEl.appendChild(e); fxItems.push({e, y, img:e.querySelector('img[data-src]'), own}); return e;
+}
+export function dropFx(own){ fxItems = fxItems.filter(f => { if (f.own !== own) return true; f.e.remove(); return false; }); }
+export function fxSoon(){ fxRange = ''; requestAnimationFrame(fxView); }   // look again at what is near the screen
+// Everything that moves in a scene (key: its name in scene-data.js) standing at map item it. Returns its people and
+// animals: [{e, s}], s from scene-data.js.
+// sceneParts: sails, smoke, rings on the water.
+export function sceneActors(it, key, own){
+  return ((SCN[key].fx || {}).live || []).map(s => {
+    const [nx, ny] = s.nodes[0], e = addFx('fx-live', it.x + nx - s.ax, it.y + ny - s.ay,
+      `<img data-src="${spriteSrc(s.img)}" data-half alt="">`, `width:${s.w}px;height:${s.h}px;z-index:${Math.round(it.y + ny)}`, own);
+    fxItems[fxItems.length - 1].y = it.y + ny;
+    actor(e, s, mulberry32(Math.round(it.x * 7 + it.y * 13 + nx * 3 + ny)), it.y); return {e, s}; });
+}
+export function sceneParts(it, key, r, own){
+  const m = SCN[key], fx = m.fx || {};
+  for (const s of fx.spin || []){
+    const z = s.size / 2, [a, b, c, d] = s.m;   // the face-on picture, turned, then laid onto the view
+    addFx('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img data-src="${spriteSrc(s.img)}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`, own); }
+  if (reduceMotion) return;
+  for (const [dx, dy] of fx.smoke || []) if (!SCENE.items.some(o => o !== it && (sceneHit(o, it.x + dx + 8, it.y + dy - 18) || sceneHit(o, it.x + dx + 12, it.y + dy - 34)))) addFx('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`, own);
+  if (m.wet) for (const [dx, dy] of m.wet) addFx('fx-ripple', it.x + dx, it.y + dy + 2, '<i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`, own);
+}
 function layoutFx(){
   if (fxEl) fxEl.remove(); fxItems = []; fxRange = ''; fxTimers.forEach(clearTimeout); fxTimers.clear();
   fxEl = document.createElement('div'); fxEl.className = 'map-fx'; fxEl.setAttribute('aria-hidden', 'true');
-  const r = mulberry32(911);
-  const add = (cls, x, y, html, style = '') => { const e = document.createElement('div'); e.className = cls; e.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;` + style; e.innerHTML = html; fxEl.appendChild(e); fxItems.push({e, y, img:e.querySelector('img[data-src]')}); return e; };
-  // people and animals of all scenes: each plays its acts in a random order, a roamer walks between them (actor below)
-  for (const it of SCENE.items){ const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)];
-    for (const s of (m && m.fx && m.fx.live) || []){
-      const [nx, ny] = s.nodes[0], e = add('fx-live', it.x + nx - s.ax, it.y + ny - s.ay,
-        `<img data-src="${spriteSrc(s.img)}" data-half alt="">`, `width:${s.w}px;height:${s.h}px;z-index:${Math.round(it.y + ny)}`);
-      fxItems[fxItems.length - 1].y = it.y + ny;
-      actor(e, s, mulberry32(Math.round(it.x * 7 + it.y * 13 + nx * 3 + ny)), it.y); }
-  }
-  for (const it of SCENE.items){
-    const m = it.name.startsWith('scene_') && SCN[it.name.slice(6)]; if (!m) continue;
-    const fx = m.fx || {};
-    for (const s of fx.spin || []){
-      const z = s.size / 2, [a, b, c, d] = s.m;   // the face-on picture, turned, then laid onto the view
-      add('fx-spin', it.x + s.at[0], it.y + s.at[1], `<img data-src="${spriteSrc(s.img)}" alt="" style="width:${z}px;height:${z}px;left:${-z / 2}px;top:${-z / 2}px">`, `transform:matrix(${a},${b},${c},${d},0,0)`); }
-    if (reduceMotion) continue;
-    for (const [dx, dy] of fx.smoke || []) if (!SCENE.items.some(o => o !== it && sceneHit(o, it.x + dx + 8, it.y + dy - 18) || o !== it && sceneHit(o, it.x + dx + 12, it.y + dy - 34))) add('fx-smoke', it.x + dx, it.y + dy, '<i></i><i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
-    if (m.wet) for (const [dx, dy] of m.wet) add('fx-ripple', it.x + dx, it.y + dy + 2, '<i></i><i></i>', `--d:${(-r() * 3).toFixed(2)}s`);
-  }
+  const r = mulberry32(911), add = addFx, scenes = SCENE.items.filter(it => it.name.startsWith('scene_'));
+  for (const it of scenes) sceneActors(it, it.name.slice(6));
+  for (const it of scenes) sceneParts(it, it.name.slice(6), r);
   if (!reduceMotion) for (let i = 4; i < SCENE.river.length; i += 9 + Math.floor(r() * 6)){
     const p = SCENE.river[i], q = SCENE.river[Math.min(SCENE.river.length - 1, i + 1)];
     if (SCENE.road.some(t => Math.abs(t.y - p.y) < 46 && Math.abs(t.x - p.x) < 60)) continue;   // not on a bridge
     const ang = Math.atan2(q.y - p.y, q.x - p.x) + Math.PI / 2, o = (r() - .5) * 28;
     add('fx-glint', p.x + Math.cos(ang) * o, p.y + Math.sin(ang) * o, '', `--d:${(-r() * 5).toFixed(2)}s;--w:${(8 + r() * 8).toFixed(0)}px`);
   }
-  if (!reduceMotion) ambient(add, r);
-  $('#map').appendChild(fxEl); requestAnimationFrame(() => requestAnimationFrame(fxView));   // after the scroll to the current level
+  if (!reduceMotion) ambient(add, mulberry32(912));   // its own dice: the glints above use more of them the longer the river
+  $('#map').appendChild(fxEl); layoutLots();
+  requestAnimationFrame(() => requestAnimationFrame(fxView));   // after the scroll to the current level
 }
 /* Atmosphere of the village (iteration 7), only where the scenes stand (fxZone): cloud shadows drifting with the wind
    (the footprint of KayKit's clouds, tools/world/cloud_shadows.py), warm patches of morning sun with motes in them,
@@ -485,7 +544,7 @@ function layoutFx(){
 let fxZone = null;
 const BIRD = '<svg viewBox="0 0 20 10"><path d="M0 7Q5 0 10 6Q15 0 20 7Q15 3 10 8Q5 3 0 7Z"/><path d="M0 3Q5 9 10 5Q15 9 20 3Q15 6 10 7Q5 6 0 3Z"/></svg>';
 // a smooth closed loop (or open line) through points, as an svg path for offset-path
-function smoothPath(P, closed){
+export function smoothPath(P, closed){
   const n = P.length, at = i => P[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))], f = v => v.toFixed(1);
   let d = `M${f(P[0][0])} ${f(P[0][1])}`;
   for (let i = 0; i < (closed ? n : n - 1); i++){ const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
@@ -493,7 +552,7 @@ function smoothPath(P, closed){
   return d;
 }
 function ambient(add, r){
-  const ys = SCENE.items.filter(it => it.name.startsWith('scene_')).map(it => it.y);
+  const ys = SCENE.items.filter(it => it.lot || it.name.startsWith('scene_')).map(it => it.y);
   if (!ys.length){ fxZone = null; return; }
   const y0 = Math.min(...ys) - 260, y1 = Math.max(...ys) + 160; fxZone = [y0, y1];
   const TOP = 100000;   // above the scenes and their people, still under the buttons (they are not in .map-fx)
@@ -544,13 +603,16 @@ function flocks(){
 const TREES = new Set(SET.flatMap(s => s.trees));
 let treeRest = new WeakMap();
 $('#map').addEventListener('click', ev => {
-  if (reduceMotion || !fxEl || ev.target.closest('button, .pin')) return;
+  if (!fxEl || ev.target.closest('button, .pin')) return;
   const b = $('#map').getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+  if (lotTap(x, y, 'first')) return;   // Точка, a camp or a blot
+  if (reduceMotion){ lotTap(x, y); return; }
   let best = null, bd = 1e9;
   for (const e of fxEl.querySelectorAll('.fx-live.on')){ if (!e._ground) continue;
     const [gx, gy] = e._ground(), hw = Math.max(14, (parseFloat(e.style.width) * .5 - 8) / 1.7 + 4), hh = Math.max(24, (parseFloat(e.style.height) - 8) / 1.9);
     if (Math.abs(x - gx) < hw && y < gy + 8 && y > gy - hh){ const d = Math.hypot(x - gx, (y - gy + hh / 2) * .7); if (d < bd){ bd = d; best = e; } } }
-  if (best && best._poke()) return;
+  if (best && best._poke()){ lotTap(x, y, best); return; }   // someone who lives on a lot also says something
+  if (lotTap(x, y)) return;   // a building on a lot: its window
   if (!fxZone || y < fxZone[0] || y > fxZone[1]) return;   // birds only in the village, like the rest of its atmosphere
   for (const it of SCENE.items){ if (!TREES.has(it.name)) continue; const m = SPR[it.name]; if (!m) continue;
     const l = it.x - m.ax * it.s, t = it.y - m.ay * it.s, w = m.w * it.s, h = m.h * it.s;
@@ -569,7 +631,7 @@ function fxView(){
     else if (has && (y < y0 - FAR || y > y1 + FAR)) img.removeAttribute('src'); }
 }
 let fxRaf = 0;
-$('#mapScroll').addEventListener('scroll', () => { if (!fxRaf) fxRaf = requestAnimationFrame(() => { fxRaf = 0; fxView(); chunkView(); }); }, {passive:true});
+$('#mapScroll').addEventListener('scroll', () => { if (!fxRaf) fxRaf = requestAnimationFrame(() => { fxRaf = 0; fxView(); chunkView(); thumbView(); }); }, {passive:true});
 function layoutMap(w){
   mapW = w; buildScene(); paintRegions(); layoutFx();
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++){ const {x, y} = nodePos(ch, l), b = nodeEls[key(ch, l)]; b.style.left = x + 'px'; b.style.top = y + 'px'; }
@@ -601,17 +663,21 @@ export function renderMap(){
   if (w !== mapW) layoutMap(w);
   const cur = frontier();
   for (let ch = 0; ch < CHAPTERS.length; ch++) for (let l = 1; l <= LEVELS; l++) renderNode(ch, l, cur);
+  thumbView();
   placePin(cur.ch, cur.lvl);
-  renderChest(); renderDailyBtn(); renderSide();
+  renderChest(); renderDailyBtn(); renderSide(); refreshLots();
   const cta = $('#cta'); cta.textContent = `Уровень ${gnum(cur.ch, cur.lvl)}`; cta.onclick = () => { sClick(); openLevel(cur.ch, cur.lvl); };
   renderCoins();
 }
+export function scrollToY(y, smooth = true){ const sc = $('#mapScroll'); sc.scrollTo({top:Math.max(0, y - sc.clientHeight * .5), behavior:smooth && !reduceMotion ? 'smooth' : 'auto'}); }
 export function scrollToNode(ch, lvl, smooth){
   const sc = $('#mapScroll'), {y} = nodePos(ch, lvl);
   sc.scrollTo({top:Math.max(0, y - sc.clientHeight * .55), behavior:smooth && !reduceMotion ? 'smooth' : 'auto'});
 }
 export function showScreen(name){ $('#mapScreen').classList.toggle('active', name === 'map'); $('#gameScreen').classList.toggle('active', name === 'game'); }
-export function showMap(){ endSession(); hideNudge(); showScreen('map'); tutPlace(); renderMap(); const cur = frontier(); scrollToNode(cur.ch, cur.lvl, false); musicChapter(cur.ch); }
+export function showMap(){ endSession(); hideNudge(); showScreen('map'); tutPlace(); renderMap(); const cur = frontier(); scrollToNode(cur.ch, cur.lvl, false); musicChapter(cur.ch); storySoon(); }
+// The village has something to show (a lot whose level is done): shown once the player is on the map with no window open.
+export function storySoon(){ if (storyReady()) later(reduceMotion ? 0 : 700, () => { if ($('#mapScreen').classList.contains('active') && $('#modal').hidden) playStory(); }); }
 export function nextOf(ch, lvl){ if (lvl < LEVELS) return {ch, lvl:lvl + 1}; if (ch < CHAPTERS.length - 1) return {ch:ch + 1, lvl:1}; return null; }
 export function goNext(nx){
   const from = {ch:G.ch, lvl:G.lvl};
@@ -624,7 +690,7 @@ export function goNext(nx){
     const n = nodeEls[key(nx.ch, nx.lvl)]; if (n) n.classList.add('pop');
     later(reduceMotion ? 0 : 1100, () => {
       if (!$('#mapScreen').classList.contains('active') || !$('#modal').hidden) return;
-      if (chestReady()) openChest(); else if (levelOpen(nx.ch, nx.lvl)) openLevel(nx.ch, nx.lvl);
+      if (storyReady()) playStory(); else if (chestReady()) openChest(); else if (levelOpen(nx.ch, nx.lvl)) openLevel(nx.ch, nx.lvl);
     });
   }));
 }

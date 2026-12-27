@@ -1,4 +1,5 @@
 /* «Под клетками» — sound effects and the generated background music. */
+import {seasonOf} from '../levels.js';
 import {persist, save} from './save.js';
 
 /* =========================================================
@@ -40,7 +41,7 @@ export const sCoin = () => { tone(1568, 0, .08, 'square', .025); tone(2093, .06,
 export const sClick = () => tone(520, 0, .06, 'triangle', .04);
 export const sPop = () => tone(330, 0, .18, 'sine', .05, 660);
 /* Background music: a soft generated loop. Pad chords, a low bass and a plucked pentatonic melody with an echo.
-   Each chapter has its own key, tempo and tone. */
+   Each season has its own key, tempo and tone. */
 export let musicOn = save.music;
 const MUSIC = [
   {root:60, bpm:78, wave:'triangle', cut:2400, scale:[0, 2, 4, 7, 9], prog:[[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]},   // Утро: C major, I vi IV V
@@ -77,7 +78,7 @@ function musicStop(){
   if (AC && mus.out){ mus.out.gain.cancelScheduledValues(AC.currentTime); mus.out.gain.setTargetAtTime(0, AC.currentTime, .3); }
 }
 export function musicChapter(ch){
-  ch = Math.max(0, Math.min(MUSIC.length - 1, ch)); if (ch === mus.ch) return;
+  ch = seasonOf(ch); if (ch === mus.ch) return;   // the later years sound like their season
   mus.ch = ch; if (mus.lp && AC) mus.lp.frequency.setTargetAtTime(MUSIC[ch].cut, AC.currentTime, 1);
 }
 // Lower the music for a moment, under a fanfare.

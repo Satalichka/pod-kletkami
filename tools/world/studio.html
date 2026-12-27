@@ -147,6 +147,20 @@ function legIK(obj){
     }
   }};
 }
+// Clips for a bird with no rig (the hens and ducks of Farm Animals v1.1), H its height in the model's units: it stands,
+// pecks twice (tips forward over its feet), looks to both sides, hops, and waddles a step (two short bounces, rolling).
+function birdClips(H){
+  const D = Math.PI / 180, q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x * D, y * D, z * D)).toArray();
+  const clip = (name, dur, keys) => new THREE.AnimationClip(name, dur, [
+    new THREE.QuaternionKeyframeTrack('.quaternion', keys.map(k => k[0] * dur), keys.flatMap(k => q(...k[1]))),
+    new THREE.VectorKeyframeTrack('.position', keys.map(k => k[0] * dur), keys.flatMap(k => [0, (k[2] || 0) * H, 0]))]);
+  const O = [0, 0, 0];
+  return [clip('Idle', 1, [[0, O], [1, O]]),
+    clip('Peck', 1.25, [[0, O], [.16, [48, 0, 0]], [.28, [30, 0, 0]], [.4, [50, 0, 0]], [.55, O], [1, O]]),
+    clip('Look', 1.75, [[0, O], [.14, [0, 38, 0]], [.4, [0, 38, 0]], [.56, [0, -34, 0]], [.84, [0, -34, 0]], [1, O]]),
+    clip('Jump', .75, [[0, O], [.18, [-8, 0, 0], .1], [.45, [-14, 0, 0], .55], [.8, [6, 0, 0], .05], [1, O]]),
+    clip('Waddle', .75, [[0, O], [.25, [0, 0, 11], .14], [.5, O], [.75, [0, 0, -11], .14], [1, O]])];
+}
 async function inst(it){
   const map = it.tex ? await texFor(it) : null;
   if (!modelCache[it.src]) modelCache[it.src] = await loadAny(it.src);
@@ -166,14 +180,17 @@ async function inst(it){
     let part; if (a.proc === 'rod'){ part = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(.012, .02, 1.5, 6), new THREE.MeshStandardMaterial({color:0x8a5a33, roughness:1})); pole.position.y = .75; part.add(pole); }
     else { if (!modelCache[a.src]) modelCache[a.src] = await loadAny(a.src); part = modelCache[a.src].obj.clone(); }
     if (a.rot) part.rotation.set(...a.rot.map(v => v * Math.PI / 180)); if (a.scale !== undefined) part.scale.setScalar(a.scale); part.traverse(o => { if (o.isMesh) o.castShadow = true; }); bone.add(part); }
-  const holder = new THREE.Group(); holder.add(obj);
-  if (it.anim){ const all = it.anim.file ? (await Promise.all([it.anim.file, ...(it.anim.more || [])].map(clipsOf))).flat() : clips; const clip = all.find(c => c.name === it.anim.clip) || all.find(c => c.name.toLowerCase().includes(it.anim.clip.toLowerCase()));   // anim.more: other clip files (walking, idles)
+  // a model with no rig whose clips are made here (birdClips): they move the whole of it, in a group of its own
+  const rig = it.anim && it.anim.proc ? new THREE.Group() : null;
+  const holder = new THREE.Group(); if (rig){ rig.add(obj); holder.add(rig); } else holder.add(obj);
+  if (it.anim && !rig){ const all = it.anim.file ? (await Promise.all([it.anim.file, ...(it.anim.more || [])].map(clipsOf))).flat() : clips; const clip = all.find(c => c.name === it.anim.clip) || all.find(c => c.name.toLowerCase().includes(it.anim.clip.toLowerCase()));   // anim.more: other clip files (walking, idles)
     if (clip){ const mx = new THREE.AnimationMixer(obj), ik = legIK(obj); mx.clipAction(clip).play(); mx.setTime((it.anim.t || 0) * clip.duration); obj.updateMatrixWorld(true); if (ik) ik.update();
       holder.userData.anim = {mx, clip, all, ik, t:(it.anim.t || 0) * clip.duration}; } }
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const k = it.h ? it.h / size.y : (it.w ? it.w / Math.max(size.x, size.z) : 1);
   obj.position.set(-c.x, -box.min.y, -c.z);
+  if (rig){ const all = birdClips(size.y), clip = all.find(q => q.name === it.anim.clip), mx = new THREE.AnimationMixer(rig); mx.clipAction(clip).play(); mx.setTime(0); holder.userData.anim = {mx, clip, all, ik:null, t:0}; }
   const outer = new THREE.Group(); outer.add(holder); holder.scale.setScalar(k);
   holder.rotation.y = 0; outer.rotation.y = (it.rotY || 0) * Math.PI / 180; outer.position.set(it.x || 0, it.y || 0, it.z || 0);
   if (it.tilt) outer.rotation.z = it.tilt * Math.PI / 180;

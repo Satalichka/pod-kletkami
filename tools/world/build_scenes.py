@@ -11,7 +11,7 @@ sheet of frames of its acts, sprites/scene_<name>_live<i>.webp, with the spots i
 as spans [dy, dx0, dx1] of CELL-sized cells: body (everything drawn) and foot (what stands on the ground).
 The map (src/app/map.js) uses them to find room for each scene and to keep trees off it.
 """
-import asyncio, json, math, pathlib, sys, tempfile
+import asyncio, json, math, os, pathlib, sys, tempfile
 from PIL import Image, ImageDraw
 from playwright.async_api import async_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -29,6 +29,10 @@ if '--with' in args:
     i = args.index('--with'); with_kinds = args[i + 1].split(','); del args[i:i + 2]
 skip = [k for k in KINDS if k not in with_kinds and k not in DEFAULT_ON]
 only = args
+
+def key_of(name):
+    """m_mill → mill, w_mill → mill_wide: the scene's name in the game."""
+    return name[2:] if name.startswith('m_') else name[2:] + '_wide' if name.startswith('w_') else name
 
 def hull(pts):
     pts = sorted(set(pts))
@@ -110,7 +114,7 @@ def process(name, png, meta):
             hist = img.crop((x0, y0, x1, y1)).histogram()
             return hist[255] >= need * (x1 - x0) * (y1 - y0)
         return f
-    key = name[2:] if name.startswith('m_') else name[2:] + '_wide' if name.startswith('w_') else name
+    key = key_of(name)
     im.save(ROOT / 'sprites' / f'scene_{key}.png', optimize=True)
     css = lambda p: [round((p[0] - meta['ax']) / ppu, 1), round((p[1] - meta['ay']) / ppu, 1)]
     fx = {}
@@ -140,21 +144,36 @@ async def main():
     serve(str(ROOT), str(out), PORT, background=True)
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
-        page = await b.new_page()
-        page.on('console', lambda m: m.type == 'error' and print('  console:', m.text))
-        await page.goto(f'http://127.0.0.1:{PORT}/tools/world/studio.html')
-        await page.wait_for_function('!!window.renderScene', timeout=60000)
+        async def studio():
+            page = await b.new_page()
+            page.on('console', lambda m: m.type == 'error' and print('  console:', m.text))
+            await page.goto(f'http://127.0.0.1:{PORT}/tools/world/studio.html')
+            await page.wait_for_function('!!window.renderScene', timeout=60000)
+            return page
+        page = await studio()
         names = await page.evaluate("async () => (await import('/tools/world/scenes.js')).MAP_SCENES.map(s => s.name)")
+        defined = {key_of(n) for n in names}
         names = [n for n in names if not only or n in only]
-        for n in names:
+        # a few studios side by side (a render keeps one core busy); each takes the next scene when it is done
+        queue = list(names)
+        async def work(page):
+            while queue:
+                n = queue.pop(0); await render(page, n); print('rendered', n, flush=True)
+        async def render(page, n):
             await page.evaluate("""async ([n, skip]) => { const M = await import('/tools/world/scenes.js'), S = M.MAP_SCENES.find(s => s.name === n), Z = M.SIZE;
               return renderScene(S, {skip, scale:n.startsWith('w_') ? Z.wide : Z.compact, kindScale:{person:Z.person, animal:Z.animal}, live:M.LIVE}); }""", [n, skip])
-            print('rendered', n)
+        pages = [page] + [await studio() for _ in range(min(len(names), max(1, min(6, (os.cpu_count() or 2) // 2))) - 1)]
+        await asyncio.gather(*(work(q) for q in pages))
         await b.close()
     data_f = ROOT / 'src/app/scene-data.js'
     data = {}
     if data_f.exists():
         txt = data_f.read_text(); data = json.loads(txt[txt.index('{'):txt.rindex('}') + 1])
+    for k in [k for k in data if k not in defined]:   # scenes no longer in MAP_SCENES go, with their pictures
+        fx = data.pop(k).get('fx', {})
+        for f in {f'scene_{k}.png'} | {s['img'] + '.png' for s in fx.get('spin', [])} | {s['img'] + '.webp' for s in fx.get('live', [])}:
+            (ROOT / 'sprites' / f).unlink(missing_ok=True)
+        print(f'  {k}: removed')
     for n in names:
         k, v = process(n, out / f'{n}.png', json.load(open(out / f'meta_scenes_{n}.json')))
         data[k] = v; print(f'  {k}: {v["w"]}×{v["h"]} px, body {len(v["body"])} spans, foot {len(v["foot"])}')

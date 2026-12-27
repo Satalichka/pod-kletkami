@@ -41,5 +41,5 @@ export const RULES = {
   '0-8':'Цифры больше не гаснут.',
   '2-1':'Бесплатных подсказок больше нет.'
 };
-export const PRICES = {hint1:25, hint3:60, heart:40};
+export const PRICES = {hint1:25, hint3:60, heart:40, lot:[40, 60, 90]};   // lot: the three steps of a lot in the village (lots.js)
 export const CHEST_SIZE = 10, CHEST_REWARD = {coins:50, hints:1};

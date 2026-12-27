@@ -28,9 +28,11 @@ export const spriteReady = name => !!(IMG[name] && IMG[name].complete && IMG[nam
 export function need(names){ return Promise.all(names.map(n => { const im = sprite(n); return im.complete ? im.naturalWidth > 0 : new Promise(r => { im.addEventListener('load', () => r(true), {once:true}); im.addEventListener('error', () => r(false), {once:true}); }); })); }
 const tv = (list, v) => list.map(n => v ? n + '_' + v : n);
 const TREES = ['tree_1_a','tree_1_b','tree_2_a','tree_2_b','tree_3_a','tree_4_a','tree_4_b'], BUSHES = ['bush_1_a','bush_2_a','bush_3_a','bush_4_a'];
+// One set per season (levels.js, seasonOf).
 export const SET = [
   {trees:tv(TREES), bushes:tv(BUSHES), rocks:['rock_1_a','rock_1_e'], small:['bush_3_a','nat_flower_3_group','bush_4_a','nat_flower_4_group'],
-   hero:[], props:[]},   // chapter 1 is the village: mini-scenes (world.js) instead of single buildings
+   // chapter 1 is the village: mini-scenes (world.js) instead of these single buildings; they are for chapters 7 and 13
+   hero:['b_home_a_blue','b_windmill_yellow','b_home_b_red','b_home_a_yellow'], props:['p_barrel','p_wheelbarrow','p_fence','p_lumber']},
   {trees:[...tv(TREES, 'autumn'), 'h_pine_orange', 'h_pine_yellow'], bushes:tv(BUSHES, 'autumn'), rocks:['rock_1_a','rock_3_d'], small:['h_pumpkin','bush_3_a_autumn','rock_3_d'],
    hero:['b_home_a_yellow','b_tavern_red','b_lumbermill_red','b_windmill_yellow'], props:['p_barrel','p_lumber','p_wheelbarrow','h_pumpkin','p_fence']},
   {trees:[...tv(TREES, 'dusk'), 'tree_bare_1_a_dusk', 'tree_bare_2_a_dusk', 'h_tree_dead_night'], bushes:tv(BUSHES, 'dusk'), rocks:['rock_1_a_dusk','rock_1_e_dusk','rock_3_d_dusk'], small:['h_jack_orange','h_jack_yellow','h_gravemarker_night','bush_3_a_dusk'],
