@@ -24,7 +24,9 @@ export const gnum = (ch, lvl) => ch * LEVELS + lvl;
    finales up to 24.4% and 18. That is the ceiling: from about 25% blots or 20 deductions the generator misses its
    time budget on some boards (measured 3 Dec 2026: 2–6 of 30 boards at level 72).
    Fields: cols, rows, mines, dens, tier, minAdv/maxAdv (logical depth), rings/fade (tutorial helpers),
-   free (free hints), hearts (lives), reward (coins for the first win). */
+   free (free hints), hearts (lives), reward (coins for the first win).
+   Lives: two in chapter 1, one from level 13 on and on the daily picture. Every board is solved without guessing, so a
+   blot is always the player's own mistake; going on after it is paid for (config.js, PRICES.revive). */
 export function levelCfg(ch, lvl){
   if (yearOf(ch) > 0) return waveCfg(ch, lvl);
   const g = gnum(ch, lvl), [cols, rows] = SIZES[ch][lvl - 1], tier = TIERS[ch][lvl] || 0;
@@ -33,9 +35,9 @@ export function levelCfg(ch, lvl){
   const c = {cols, rows, tier, dens, mines:Math.round(cols * rows * dens), maxAdv:99, rings:false, fade:false};
   if (g <= LEVELS){
     c.minAdv = g <= 5 ? 0 : g <= 9 ? 1 : 2; c.maxAdv = g <= 3 ? 0 : 99;
-    c.rings = g <= 3; c.fade = g <= 7; c.free = g <= 3 ? 3 : g <= 7 ? 2 : 1; c.hearts = 3;
-  } else if (late){ c.minAdv = 10 + Math.round(k * 4); c.free = 0; c.hearts = 2; }
-  else { c.minAdv = 3 + Math.round((g - LEVELS - 1) / (LEVELS * 2 - 1) * 7); c.free = g <= LEVELS + 6 ? 1 : 0; c.hearts = 2; }
+    c.rings = g <= 3; c.fade = g <= 7; c.free = g <= 3 ? 3 : g <= 7 ? 2 : 1; c.hearts = 2;
+  } else if (late){ c.minAdv = 10 + Math.round(k * 4); c.free = 0; c.hearts = 1; }
+  else { c.minAdv = 3 + Math.round((g - LEVELS - 1) / (LEVELS * 2 - 1) * 7); c.free = g <= LEVELS + 6 ? 1 : 0; c.hearts = 1; }
   c.minAdv += tier * 2;
   c.reward = 20 + [0, 10, 25][tier];
   return c;
@@ -52,11 +54,11 @@ export function levelCfg(ch, lvl){
    sit on 16 cells fewer, so the finales need this room. Small boards get there on density, big ones on size. */
 const WAVES = ['emmhemhemhmf', 'emhemmvemhmf', 'emhemhmevemf', 'emhmehmehemf'];
 export const KINDS = {
-  e:{tier:0, hearts:3, grow:[.02, 2], shapes:[[9,11,.145,3], [10,12,.145,3], [9,14,.145,3], [12,12,.145,3], [11,14,.145,3]]},
-  m:{tier:0, hearts:2, grow:[.02, 3], shapes:[[12,15,.18,7], [11,14,.18,7], [13,17,.18,7], [14,14,.18,7], [10,17,.18,7], [14,18,.18,7]]},
-  h:{tier:1, hearts:2, grow:[.004, 1], shapes:[[14,18,.228,13], [10,14,.232,12], [16,18,.226,13], [12,16,.23,13], [16,20,.222,13], [11,15,.232,12], [13,17,.23,13]]},
-  v:{tier:2, hearts:2, grow:[0, 0], shapes:[[13,17,.24,15], [14,18,.24,16], [13,19,.24,15], [13,18,.24,15]]},
-  f:{tier:2, hearts:2, grow:[0, 0], shapes:[[16,20,.238,17], [15,18,.24,16], [16,19,.238,17], [14,19,.24,16]]}
+  e:{tier:0, grow:[.02, 2], shapes:[[9,11,.145,3], [10,12,.145,3], [9,14,.145,3], [12,12,.145,3], [11,14,.145,3]]},
+  m:{tier:0, grow:[.02, 3], shapes:[[12,15,.18,7], [11,14,.18,7], [13,17,.18,7], [14,14,.18,7], [10,17,.18,7], [14,18,.18,7]]},
+  h:{tier:1, grow:[.004, 1], shapes:[[14,18,.228,13], [10,14,.232,12], [16,18,.226,13], [12,16,.23,13], [16,20,.222,13], [11,15,.232,12], [13,17,.23,13]]},
+  v:{tier:2, grow:[0, 0], shapes:[[13,17,.24,15], [14,18,.24,16], [13,19,.24,15], [13,18,.24,15]]},
+  f:{tier:2, grow:[0, 0], shapes:[[16,20,.238,17], [15,18,.24,16], [16,19,.238,17], [14,19,.24,16]]}
 };
 // One entry per level from 73 on: its kind and shape.
 const WAVE_LEVELS = (() => {
@@ -69,10 +71,10 @@ const WAVE_LEVELS = (() => {
 const waveOf = (ch, lvl) => WAVE_LEVELS[gnum(ch, lvl) - SEASONS * LEVELS - 1];
 export const kindOf = (ch, lvl) => yearOf(ch) > 0 ? waveOf(ch, lvl).kind : null;
 function waveCfg(ch, lvl){
-  const {kind, shape:[cols, rows, d0, a0]} = waveOf(ch, lvl), {tier, hearts, grow} = KINDS[kind];
+  const {kind, shape:[cols, rows, d0, a0]} = waveOf(ch, lvl), {tier, grow} = KINDS[kind];
   const t = (ch - SEASONS) / (CHAPTER_COUNT - SEASONS - 1), dens = d0 + grow[0] * t;   // t: 0 → 1 over chapters 7–18
   return {cols, rows, tier, dens, mines:Math.round(cols * rows * dens), minAdv:a0 + Math.round(grow[1] * t), maxAdv:99,
-          rings:false, fade:false, free:0, hearts, reward:20 + [0, 10, 25][tier]};
+          rings:false, fade:false, free:0, hearts:1, reward:20 + [0, 10, 25][tier]};
 }
 
 /* Daily picture: one board per calendar day, the same for every player. Easy on Monday, harder towards Sunday.
@@ -80,7 +82,7 @@ function waveCfg(ch, lvl){
 export function dailyCfg(dow){
   const cols = 9 + (dow >> 1), rows = cols + 3, dens = .14 + dow * .007;
   return {cols, rows, tier:dow >= 5 ? 1 : 0, dens, mines:Math.round(cols * rows * dens), minAdv:1 + Math.round(dow * .8), maxAdv:99,
-          rings:false, fade:false, free:1, hearts:dow <= 1 ? 3 : 2, reward:40};
+          rings:false, fade:false, free:1, hearts:1, reward:40};
 }
 // The daily board is built from the date alone and always starts from the centre cell, so everyone gets the same one.
 // It must stop on a try count, not on time, to come out identical on slow and fast devices.

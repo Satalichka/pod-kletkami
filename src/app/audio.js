@@ -7,9 +7,11 @@ import {persist, save} from './save.js';
    ========================================================= */
 export let soundOn = save.sound;
 export function setSound(on){ soundOn = save.sound = on; persist(); }
-let AC = null, noiseBuf = null;
+let AC = null, noiseBuf = null, held = false;
+// While an ad is on the screen the game is silent.
+export function holdSound(on){ held = on; on ? musicStop() : musicStart(); }
 function ac(){
-  if (!soundOn) return null;
+  if (!soundOn || held) return null;
   if (!AC){ try{ AC = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return null; } }
   if (AC.state === 'suspended') AC.resume();
   return AC;
@@ -59,7 +61,7 @@ function acRaw(){
 }
 const mtof = m => 440 * 2 ** ((m - 69) / 12);
 function musicStart(){
-  if (!musicOn || mus.timer || document.hidden) return;
+  if (!musicOn || mus.timer || held || document.hidden) return;
   const a = acRaw(); if (!a) return;
   if (!mus.out){
     mus.out = a.createGain(); mus.out.gain.value = 0;

@@ -87,12 +87,70 @@ test('chest coins are saved when it is opened')('''async () => { ''' + SLEEP + S
   const c1 = saved().coins;
   return c1 === c0 + 50 ? [] : [`saved coins ${c1}, expected ${c0 + 50} right after «Открыть»`]; }''')
 
-test('a coin under a cell is saved the moment it is opened')('''async () => { ''' + SAVED + '''
+# Coins under the cells: they wait beside the counter and are paid with the win, once per level.
+test('coins under cells are paid at the win, and only the first time')('''async () => { ''' + SLEEP + SAVED + '''
+  const bad = [], G = () => __pk.G, c0 = saved().coins, pill = () => document.querySelector('#gCoins').textContent;
   __pk.startLevel(0, 4, []); await __pk.begin(40);
-  const G = __pk.G, c0 = saved().coins, cell = [...G.coinCells][0];
-  G.st.fill(0); __pk.showOpened([[cell, 0]]);
-  const c1 = saved().coins;
-  return c1 === c0 + 2 ? [] : [`saved coins ${c1}, expected ${c0 + 2}`]; }''')
+  const cell = [...G().coinCells][0]; __pk.showOpened([[cell, 0]]); await sleep(1500);
+  if (saved().coins !== c0) bad.push(`saved before the win: ${saved().coins}, expected ${c0}`);
+  if (pill() !== c0 + '+2') bad.push('the counter shows ' + pill());
+  __pk.startLevel(0, 4, []); if (pill() !== '' + c0) bad.push('after starting over the counter shows ' + pill());
+  await __pk.begin(40); __pk.showOpened([[[...G().coinCells][0], 0]]); __pk.win(); await sleep(50);
+  if (saved().coins !== c0 + 20 + 10 + 2) bad.push(`after the win ${saved().coins}, expected ${c0 + 32}`);
+  __pk.startLevel(0, 4, []); await __pk.begin(40); if (G().coinCells.size) bad.push('coins under the cells of a level already won');
+  __pk.win(); await sleep(50); if (saved().coins !== c0 + 32) bad.push(`winning again paid ${saved().coins - c0 - 32}`);
+  return bad; }''')
+
+# The last life: an offer to go on (an ad once on a board, coins dearer each time); the blots come out only after a refusal.
+LOSS = '''const $ = q => document.querySelector(q), btn = s => [...document.querySelectorAll('#panel .pactions .btn')].find(b => b.textContent.includes(s));
+  const title = () => $('#modal').hidden ? '' : $('#panel .ptitle b').textContent, until = async (f, ms) => { for (let t = 0; t < ms; t += 50){ if (f()) return true; await sleep(50); } return false; };
+  const G = () => __pk.G, blots = () => document.querySelectorAll('#grid .cell.reveal').length, hit = async () => { __pk.hitMine(G().mine.findIndex((m, i) => m && !G().st[i])); await until(title, 3000); };
+  const start = async () => { __pk.startLevel(1, 2, []); await __pk.begin(80); };'''
+PRE['after the last life the board goes on for an ad once, then for coins'] = "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:200, streak:2, tut:true}));"
+test('after the last life the board goes on for an ad once, then for coins')('''async () => { ''' + SLEEP + SAVED + LOSS + ''' const bad = [];
+  await start(); if (G().hearts !== 1) bad.push(`lives on level 14: ${G().hearts}`);
+  await hit(); if (title() !== 'Ещё одна жизнь?') return [...bad, 'window: ' + title()];
+  if (blots()) bad.push(`${blots()} blots are shown before the player has refused`);
+  if (saved().streak !== 0) bad.push('the streak is not burnt while the offer is open');
+  btn('рекламу').click(); await sleep(200); if (!$('.ad-stub')) return [...bad, 'no ad'];
+  $('.ad-stub .btn').click(); await sleep(100);
+  if (G().hearts || !G().over || title() !== 'Ещё одна жизнь?') bad.push('an ad closed early gave a life');
+  btn('рекламу').click(); await until(() => !G().over, 6000);
+  if (G().hearts !== 1 || title() || saved().coins !== 200 || saved().streak !== 2) bad.push(`after the ad: lives ${G().hearts}, window «${title()}», coins ${saved().coins}, streak ${saved().streak}`);
+  await hit(); if (btn('рекламу')) bad.push('a second ad on one board'); if (!btn('120')) return [...bad, 'the second life is not 120: ' + $('#panel').textContent];
+  btn('120').click(); await sleep(100); if (G().over || saved().coins !== 80 || G().mistakes !== 2) bad.push(`after paying: over ${G().over}, coins ${saved().coins}`);
+  await hit(); if (title() !== 'Жизни закончились' || !blots() || btn('+1')) bad.push(`with 80 coins and the ad used: «${title()}», blots ${blots()}`);
+  if (saved().streak !== 0) bad.push('the streak is still there after the loss');
+  return bad; }''')
+
+# With level 1 done its window does not open by itself half a second after the start.
+PRE['giving up shows the blots, then the loss'] = "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:60, tut:true}));"
+test('giving up shows the blots, then the loss')('''async () => { ''' + SLEEP + SAVED + LOSS + ''' const bad = [];
+  await start(); await hit(); if (!btn('60')) bad.push('the first life is not 60: ' + $('#panel').textContent);
+  btn('Сдаться').click(); await sleep(100); if (title() || !blots()) bad.push(`right after: «${title()}», blots ${blots()}`);
+  await until(title, 3000); if (title() !== 'Жизни закончились') bad.push('window: ' + title());
+  if (saved().coins !== 60) bad.push('coins ' + saved().coins);
+  btn('Заново').click(); await sleep(50); if (title() || G().started || G().revives || G().hearts !== 1) bad.push('the level did not start over');
+  return bad; }''')
+
+PRE['a hint for an ad is used at once, the next one after a minute'] = "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3}, coins:60, hints:0, tut:true}));"
+test('a hint for an ad is used at once, the next one after a minute')('''async () => { ''' + SLEEP + SAVED + LOSS + ''' const bad = [];
+  __pk.startLevel(2, 1, [], 4242); await __pk.begin(110); __pk.showOpened([]); __pk.useHint(); await sleep(100);
+  if (title() !== 'Подсказки' || !btn('рекламу')) return ['no ad in the shop: ' + title()];
+  btn('рекламу').click(); await until(() => G().hintsUsed, 6000); await until(() => !__pk.hinting, 4000);
+  if (G().hintsUsed !== 1 || saved().hints !== 0 || title()) bad.push(`hints used ${G().hintsUsed}, left ${saved().hints}, window «${title()}»`);
+  __pk.useHint(); await sleep(100); const b = btn('Через'); if (!b || !b.disabled) bad.push('the next ad is offered at once: ' + $('#panel').textContent);
+  return bad; }''')
+
+PRE['a streak gives a wide start, a hint and flags, never a life'] = "localStorage.setItem('pk-save', JSON.stringify({v:2, progress:{'0-1':3, '0-2':3, '0-3':3, '0-4':3}, coins:60, streak:3, chests:1, tut:true}));"
+test('a streak gives a wide start, a hint and flags, never a life')('''async () => { ''' + SLEEP + '''
+  __pk.openLevel(0, 5); const free = [...document.querySelectorAll('#panel .boost.free')].map(b => b.dataset.b).join(), bad = [];
+  if (free !== 'wide,flags') bad.push('free in the level window: ' + free);
+  document.querySelector('#panel .pactions .btn.primary').click(); await sleep(50);
+  const G = __pk.G, got = [...G.boost].sort().join();
+  if (got !== 'flags,hint,wide') bad.push('on the board: ' + got);
+  if (G.hearts !== 2 || G.free !== G.cfg.free + 1) bad.push(`lives ${G.hearts}, free hints ${G.free} of ${G.cfg.free}`);
+  return bad; }''')
 
 test('a board is never started without a guess-free layout')('''async () => {
   __pk.startLevel(1, 5, []); const G = __pk.G; G.cfg = {...G.cfg, maxAdv:-1};   // nothing can satisfy this: forces the fallback
@@ -355,8 +413,10 @@ async def main():
     exe = os.environ.get('CHROME')
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else await p.chromium.launch()
-        # the phone, the desktop and the touch screen side by side: three pages of their own, nothing shared
-        *views, res = await asyncio.gather(view_checks(browser, url, 375, 812, daily), view_checks(browser, url, 1280, 900, daily), big_board_checks(browser, url))
+        # the phone and the desktop side by side: two pages of their own, nothing shared
+        views = await asyncio.gather(view_checks(browser, url, 375, 812, daily), view_checks(browser, url, 1280, 900, daily))
+        # the touch screen after them: on a busy computer the finger moves late, and a drag turns into a long press (380 ms)
+        res = await big_board_checks(browser, url)
         failed = sum(views) + bool(res)
         print(f"{'FAIL' if res else 'ok  '} [375x812 touch] big board: whole at start with a tip, pinch zoom, small map, tap, drag, long press, whole at the win" + (f": {res[:3]}" if res else ''))
         await browser.close()

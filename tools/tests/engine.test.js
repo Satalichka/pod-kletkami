@@ -60,6 +60,11 @@ test('generation is reproducible from its seed', () => {
   assert.notDeepEqual(a.mine, c.mine);
 });
 
+test('lives: two in chapter 1, one from level 13 on and on every daily picture', () => {
+  for (const {ch, g, cfg} of allLevels()) assert.equal(cfg.hearts, ch ? 1 : 2, `level ${g}`);
+  for (let dow = 0; dow < 7; dow++) assert.equal(L.dailyCfg(dow).hearts, 1, `daily, weekday ${dow}`);
+});
+
 test('an impossible requirement still gives a guess-free board, never a guessing one', () => {
   const cfg = L.levelCfg(1, 5), first = center(cfg);
   const r = E.generate({...cfg, first, maxAdv:-1, seed:5});

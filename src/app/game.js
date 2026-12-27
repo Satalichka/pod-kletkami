@@ -2,11 +2,12 @@
 import * as E from '../engine.js';
 import * as L from '../levels.js';
 import {$, $$, circ, fmtTime, pick, reduceMotion, rnd, rrect, shade} from './util.js';
-import {addCoins, renderCoins, syncCoins} from './economy.js';
+import {renderCoins, showFound, syncCoins} from './economy.js';
+import {adReady, showAd} from './ads.js';
 import {BLOTS, GHOSTS, I, INK} from './icons.js';
-import {BLOT, BOOST_FROM, CUPS, FLAG, HIDDEN, OPEN, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
+import {AD_REVIVES, BLOT, BOOST_FROM, CUPS, FLAG, HIDDEN, OPEN, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
 import {confetti} from './fx.js';
-import {cupTier, monthDone, openCalendar, openChest, openGallery, openLose, openPause, openSettings, openShop, openWin} from './screens.js';
+import {cupTier, monthDone, openCalendar, openChest, openGallery, openLose, openPause, openRevive, openSettings, openShop, openWin} from './screens.js';
 import {dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {endSession, later, onSessionEnd, session} from './session.js';
 import {freeBoosts, isDone, key, persist, save, starsEarned, starsOf} from './save.js';
@@ -145,11 +146,13 @@ export function restartCurrent(){
 }
 function startBoard(spec){
   endSession(); closePopup(true);
-  const cfg = spec.cfg, boost = new Set(spec.boost), N = cfg.cols * cfg.rows, eff = boost.has('life') ? {...cfg, hearts:cfg.hearts + 1} : cfg;
+  const cfg = spec.cfg, boost = new Set(spec.boost), N = cfg.cols * cfg.rows, eff = {...cfg, hearts:cfg.hearts + boost.has('life'), free:cfg.free + boost.has('hint')};
   G = {...spec, boost, cfg, eff, rows:cfg.rows, cols:cfg.cols, M:cfg.mines, N, mine:new Uint8Array(N), adj:new Int8Array(N), st:new Uint8Array(N),
        given:new Set(), grid:E.makeGrid(cfg.rows, cfg.cols), seed:spec.seed != null ? spec.seed : E.randomSeed(), pending:false,
        started:false, over:false, won:false, hearts:eff.hearts, free:eff.free, hintsUsed:0, mistakes:0, elapsed:0, first:-1, adv:0,
-       coinCells:new Set(), coinsFound:0, streakBefore:null, zoomCS:0, small:false};
+       coinCells:new Set(), coinsFound:0, revives:0, adRevives:0, streakBefore:null,
+       // coins lie under the cells only of a board not won yet
+       paid:spec.kind === 'daily' ? !save.daily[spec.dk] : spec.fresh, zoomCS:0, small:false};
   NB = G.grid.NB; genWorkerGet();
   const pal = spec.art.pal, gs = $('#gameScreen');
   gs.style.setProperty('--g1', pal.sky[1]); gs.style.setProperty('--g2', shade(pal.hills[2], -.1));
@@ -206,7 +209,7 @@ export function showOpened(list){
   const step = reduceMotion ? 0 : 30; let maxd = 0;
   for (const [i, d] of list){
     const del = Math.min(d * step, 900); maxd = Math.max(maxd, d); renderCell(i, del);
-    if (G.coinCells.has(i)){ G.coinCells.delete(i); G.coinsFound += 2; addCoins(2, cells[i], del + 150); }
+    if (G.coinCells.has(i)){ G.coinCells.delete(i); G.coinsFound += 2; showFound(2, cells[i], del + 150); }
   }
   if (list.length) sCascade(maxd + 1, step || 40);
 }
@@ -231,7 +234,7 @@ export async function begin(i){
   // Coins under cells and bonus flags are placed from the board's seed too: the same board is the same game.
   const banned = new Set([i, ...NB[i]]), c = [], rng = E.mulberry32(g.seed ^ 0x27d4eb2f);
   for (let k = 0; k < G.N; k++) if (!G.mine[k] && !banned.has(k)) c.push(k);
-  for (let k = 0; k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(rng() * c.length), 1)[0]);
+  for (let k = 0; G.paid && k < G.cfg.coins && c.length; k++) G.coinCells.add(c.splice(Math.floor(rng() * c.length), 1)[0]);
   G.started = true; lastTick = performance.now();
   say('', true); updateHUD();
   if (G.boost.has('flags')){
@@ -463,6 +466,8 @@ function brushReveal(){
   requestAnimationFrame(frame);
   return strokes[strokes.length - 1].start + 380;
 }
+// The first win pays for the level and its stars, the next ones only for stars not earned before.
+const pay = (prev, stars) => prev ? 5 * Math.max(0, stars - prev) : G.cfg.reward + 5 * (stars - 1);
 export function win(){
   G.over = true; G.won = true; hideNudge();
   for (let i = 0; i < G.N; i++) if (G.mine[i] && G.st[i] === HIDDEN){ G.st[i] = FLAG; renderCell(i); }
@@ -472,16 +477,17 @@ export function win(){
   if (G.kind === 'daily'){
     const prev = +save.daily[G.dk] || 0, month = G.dk.slice(0, 7);
     if (stars > prev) save.daily[G.dk] = stars;
-    reward = prev ? 5 : G.cfg.reward + 5 * (stars - 1);
+    reward = pay(prev, stars);
     // Monthly cup: count the days of this month that are done, see if a new cup is reached
     const done = monthDone(month), got = +save.cups[month] || 0, tier = cupTier(month, done);
     if (tier > got){ save.cups[month] = tier; cup = CUPS[tier - 1]; reward += cup.coins; }
   } else {
     const prev = starsOf(G.ch, G.lvl);
     if (stars > prev) save.progress[key(G.ch, G.lvl)] = stars;
-    reward = prev ? 5 + 5 * Math.max(0, stars - prev) : G.cfg.reward + 5 * (stars - 1);
+    reward = pay(prev, stars);
     if (G.fresh) save.streak++;
   }
+  reward += G.coinsFound;
   save.coins += reward;   // stars, streak and coins saved now in one write, shown when the reward coins fly in
   persist();
   say('Картина проявляется…', true);
@@ -493,27 +499,42 @@ export function win(){
   const zoom = zoomToFit();
   if (zoom) later(zoom, show); else show();
 }
-// The streak burns when a new level is lost or abandoned; buying a life restores it.
+// The streak burns when a new level is lost or abandoned; going on after a loss restores it.
 export const streakAtStake = () => G && G.kind === 'level' && G.fresh && G.started && save.streak > 0;
 export function burnStreak(){ if (streakAtStake() && !G.over){ save.streak = 0; persist(); } }
+/* The last life is gone. While the player can still go on, the blots stay hidden: shown before the offer, they would sell
+   the answers. They come out when the player gives up or has nothing to go on with. */
+export const revivePrice = () => PRICES.revive[Math.min(G.revives, PRICES.revive.length - 1)];
+export const canReviveForAd = () => G.adRevives < AD_REVIVES && adReady();
 function lose(){
   if (streakAtStake()){ G.streakBefore = save.streak; save.streak = 0; persist(); }
   G.over = true; hideNudge();
+  cells.forEach(c => c.classList.remove('ready'));
+  updateHUD();
+  if (canReviveForAd() || save.coins >= revivePrice()) later(reduceMotion ? 0 : 900, openRevive); else giveUp();
+}
+export function giveUp(){
+  closePopup(true);
   const rng = E.mulberry32(G.seed ^ 0x1b873593);   // the order the blots show up in, the same for the same board
   for (let i = 0; i < G.N; i++){
     if (G.mine[i] && G.st[i] === HIDDEN){ cells[i].classList.add('reveal'); cells[i].style.setProperty('--d', (rng() * 300 | 0) + 'ms'); cells[i].innerHTML = `<span class="ic">${GHOSTS[i % GHOSTS.length]}</span>`; }
     if (!G.mine[i] && G.st[i] === FLAG) cells[i].classList.add('wrong');
-    cells[i].classList.remove('ready');
   }
-  updateHUD();
   later(reduceMotion ? 0 : 900, openLose);
 }
-export function continueGame(){
-  save.coins -= PRICES.heart;
+export function reviveForCoins(){
+  const price = revivePrice(); if (!G.over || save.coins < price) return;
+  save.coins -= price; goOn();
+}
+export async function reviveForAd(){
+  const g = G; if (!await showAd('life') || G !== g || !G.over) return;
+  G.adRevives++; goOn();
+}
+function goOn(){
+  G.revives++;
   if (G.streakBefore != null){ save.streak = G.streakBefore; G.streakBefore = null; }
   persist(); syncCoins();
   G.over = false; G.hearts = 1; lastTick = performance.now();
-  for (let i = 0; i < G.N; i++) if (G.st[i] === HIDDEN || G.st[i] === FLAG) renderCell(i);
   updateNumbers(); updateHUD(); closePopup(true); act(); sPop(); say('Ещё одна жизнь. Осторожнее!');
 }
 /* =========================================================
@@ -543,7 +564,7 @@ setInterval(() => {
   if (idle > 12000) $('#hintBtn').classList.add('nudge');
   if (idle > 24000 && !coachShown){
     coachShown = true; const c = $('#coach');
-    c.textContent = hintsLeft() > 0 ? 'Застряли? Подсказка покажет клетку, которую можно открыть.' : 'Застряли? Подсказку можно купить за монеты.';
+    c.textContent = hintsLeft() > 0 ? 'Застряли? Подсказка покажет клетку, которую можно открыть.' : 'Застряли? Возьмите подсказку.';
     c.hidden = false;
   }
 }, 250);

@@ -22,13 +22,16 @@ export const dateOf = dk => { const [y, m, d] = dk.split('-').map(Number); retur
 export const dayTitle = dk => { const d = dateOf(dk); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 // Not fitted to the screen: the board must be identical on every device.
 export const dailyCfg = dk => withCoins(L.dailyCfg((dateOf(dk).getDay() + 6) % 7));
-/* Boosters before a level. Winning new levels in a row makes them free, one by one. */
+/* Boosters before a level: those with a price are sold in the level window. Winning new levels in a row gives those with
+   `streak` for nothing, one by one: after that many wins. The hint comes only from the streak (hints are sold in the shop),
+   the extra life only for coins: a free one would undo the single life of the levels from 13 on. */
 export const BOOSTERS = [
-  {id:'wide', name:'Широкий старт', desc:'Первый ход откроет большую область', price:30},
+  {id:'wide', name:'Широкий старт', desc:'Первый ход откроет большую область', price:30, streak:1},
   {id:'life', name:'+1 жизнь', desc:'Одна запасная жизнь на этот уровень', price:40},
-  {id:'flags', name:'3 флажка', desc:'Три кляксы рядом со стартом будут отмечены', price:35}
+  {id:'flags', name:'3 флажка', desc:'Три кляксы рядом со стартом будут отмечены', price:35, streak:3},
+  {id:'hint', name:'Подсказка', desc:'Одна подсказка на этот уровень', streak:2}
 ];
-export const STREAK_STEPS = [1, 2, 3];
+export const BOOSTS_SOLD = BOOSTERS.filter(b => b.price), STREAK = BOOSTERS.filter(b => b.streak).sort((a, b) => a.streak - b.streak);
 export const BOOST_FROM = 4;
    // boosters appear after the tutorial levels of chapter 1
 export const CUPS = [{n:7, coins:50, name:'Бронзовый кубок'}, {n:15, coins:100, name:'Серебряный кубок'}, {n:0, coins:200, name:'Золотой кубок'}];
@@ -39,7 +42,12 @@ export const RULES = {
   '0-4':'Колец больше нет: когда вокруг цифры отмечены все кляксы, замечайте сами.',
   '0-6':'Одной цифры здесь мало. Сравнивайте соседние цифры: у них общие клетки.',
   '0-8':'Цифры больше не гаснут.',
+  '1-1':'Теперь на уровень даётся одна жизнь.',
   '2-1':'Бесплатных подсказок больше нет.'
 };
-export const PRICES = {hint1:25, hint3:60, heart:40, lot:[40, 60, 90]};   // lot: the three steps of a lot in the village (lots.js)
+// revive: going on after the last life, the 1st, 2nd and 3rd time on one board (then it stays); lot: the three steps of a lot
+// in the village (lots.js)
+export const PRICES = {hint1:30, hint3:75, revive:[60, 120, 240], lot:[40, 60, 90]};
+// An ad instead of coins: one life on a board, a hint once in this many ms.
+export const AD_REVIVES = 1, AD_HINT_GAP = 60000;
 export const CHEST_SIZE = 10, CHEST_REWARD = {coins:50, hints:1};

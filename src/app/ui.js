@@ -1,6 +1,6 @@
 /* «Под клетками» — popup frame and shared popup pieces (stars row, picture preview, streak meter), tinted hard-level frames. */
 import {$, rrect} from './util.js';
-import {BOOSTERS, STREAK_STEPS, TIER_NAMES} from './config.js';
+import {STREAK, TIER_NAMES} from './config.js';
 import {gameActive, mode, setMode} from './game.js';
 import {I} from './icons.js';
 import {paintArt} from './art.js';
@@ -72,10 +72,10 @@ export function previewCanvas(p, art, covered){
     ctx.fillStyle = 'rgba(255,250,240,.88)'; rrect(ctx, x * cs + cs * .07, y * cs + cs * .07, cs * .86, cs * .86, cs * .22); ctx.fill();
   }
 }
-export const boostIcon = id => id === 'wide' ? I.wide : id === 'life' ? I.heart : I.flag;
-// Streak meter: a flame and three booster icons; each win in a row lights the next one, a lit booster is free.
+export const boostIcon = id => ({wide:I.wide, life:I.heart, flags:I.flag, hint:I.bulb})[id];
+// Streak meter: a flame and three icons; each win in a row lights the next one, a lit one is given for nothing.
 export function streakHTML(fresh = -1){
-  const steps = STREAK_STEPS.map((n, k) => `<span class="sstep${save.streak >= n ? ' on' : ''}${k === fresh ? ' new' : ''}">${boostIcon(BOOSTERS[k].id)}</span>`).join('<i></i>');
+  const steps = STREAK.map((b, k) => `<span class="sstep${save.streak >= b.streak ? ' on' : ''}${k === fresh ? ' new' : ''}">${boostIcon(b.id)}</span>`).join('<i></i>');
   return `<div class="streak${save.streak ? ' hot' : ''}" aria-label="Победы подряд: ${save.streak}">${I.flame}${save.streak ? `<b>${save.streak}</b>` : ''}<span class="ssteps">${steps}</span></div>`;
 }
 /* Red and dark-red windows and buttons for popups of hard levels: the kit images with the mint pixels recoloured,

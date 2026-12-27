@@ -19,11 +19,15 @@ function flyCoins(fromEl, n, onEach){
       {duration:850, delay:k * 90, easing:'cubic-bezier(.45,0,.4,1)', fill:'both'}).onfinish = done;
   }
 }
-let shownCoins = save.coins;
-export function renderCoins(v = shownCoins){ $$('.coins').forEach(p => p.innerHTML = `${I.coin}<span>${v}</span>`); }
+let shownCoins = save.coins, found = 0;
+export function renderCoins(v = shownCoins){ $$('.coins').forEach(p => p.innerHTML = `${I.coin}<span>${v}</span>${found ? `<i>+${found}</i>` : ''}`); }
 // Show the saved amount right away (after a purchase, or when the screen changes and coin flights are cancelled).
 export function syncCoins(){ shownCoins = save.coins; renderCoins(); }
-onSessionEnd(syncCoins);
+onSessionEnd(() => { found = 0; syncCoins(); });
+// Coins from under the cells belong to the player only after the win: until then they wait beside the counter as «+4».
+export function showFound(n, fromEl, delay){
+  later(delay, () => { const s = session; flyCoins(fromEl, n, () => { if (s !== session) return; found++; renderCoins(); }); });
+}
 // Coins are saved the moment they are earned; the counter catches up when the flying coins land.
 export function addCoins(n, fromEl, delay = 0){
   save.coins += n; persist();
@@ -31,6 +35,7 @@ export function addCoins(n, fromEl, delay = 0){
   later(delay, () => showGain(n, fromEl));
 }
 export function showGain(n, fromEl){
+  found = 0;   // the found ones are part of the reward
   const s = session, steps = Math.max(1, Math.min(n, 8)), per = n / steps, base = shownCoins; let got = 0;
   flyCoins(fromEl, steps, () => { if (s !== session) return; got++; shownCoins = got === steps ? save.coins : Math.min(save.coins, Math.round(base + per * got)); renderCoins(); });
 }

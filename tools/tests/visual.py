@@ -10,7 +10,7 @@ For refactors that must not change the look (CSS cleanup, module moves, storage 
     CHROME=/usr/bin/google-chrome python3 tools/tests/visual.py OLD_DIR [NEW_DIR]
 
 Screens: the map and its popups (level, hard level, settings, calendar, gallery, shop, chest), boards (a level,
-a hard level, the daily picture), pause, loss, win and the first-level tutorial; with an empty purse and no hints
+a hard level, the daily picture), pause, the offer of one more life and the loss after it, win and the first-level tutorial; with an empty purse and no hints
 (the buy plus, level 36 whole and zoomed with the small map, pause and loss with a streak at stake, the chapter
 finale, the empty shop, the days gallery); and buttons under the mouse (hovered, pressed, disabled),
 at 375×812 and 1280×900.
@@ -34,6 +34,8 @@ TAP = ("const tap = i => { const c = document.querySelectorAll('#grid .cell')[i]
        " c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); };")
 def js(body): return f'async () => {{ {SLEEP} {TAP} {body} }}'
 CLOSE = "document.querySelector('#modal').hidden = true;"
+# The offer of one more life, refused: the blots come out, then the loss.
+GIVE_UP = js("const b = [...document.querySelectorAll('#panel .btn')].find(b => b.textContent === 'Сдаться'); if (b){ b.click(); await sleep(700); }")
 # (name, script, wait ms). Each runs on the page as the last one left it.
 SCREENS = [
     ('map', None, 0),
@@ -47,6 +49,7 @@ SCREENS = [
     ('board', js(CLOSE + "__pk.startLevel(0, 5, [], 12345); await sleep(300); tap(40); await sleep(900);"), 0),
     ('pause', js("__pk.openPause(); await sleep(500);"), 0),
     ('lose', js(CLOSE + "const G = __pk.G; G.hearts = 1; __pk.hitMine(G.mine.indexOf(1)); await sleep(700);"), 0),
+    ('lose-over', GIVE_UP, 0),
     ('board-hard', js(CLOSE + "__pk.startLevel(0, 6, ['flags'], 777); await sleep(300); tap(45); await sleep(1500);"), 0),
     ('win', js(CLOSE + "__pk.startLevel(0, 2, [], 4242); await sleep(300); tap(30); await sleep(700); __pk.win(); await sleep(2600);"), 0),
     ('daily', js(CLOSE + "__pk.startDaily('2026-12-01'); await sleep(1200);"), 0),
@@ -69,6 +72,7 @@ BROKE_SCREENS = [
     ('pause-streak', js("tap(150); await sleep(900); __pk.openPause(); await sleep(500);"), 0),
     ('chapter-win', js(CLOSE + "__pk.startLevel(0, 12, [], 4242); await sleep(300); tap(60); await sleep(900); __pk.win(); await sleep(2600);"), 0),
     ('lose-streak', js(CLOSE + "__pk.startLevel(1, 1, [], 4242); await sleep(300); tap(60); await sleep(900); const G = __pk.G; G.hearts = 1; __pk.hitMine(G.mine.indexOf(1)); await sleep(700);"), 0),
+    ('lose-streak-over', GIVE_UP, 0),
     ('shop-broke', '__pk.openShop()', 500),
     ('chapter-done', '__pk.openChapterDone(0)', 900),
     ('gallery-days', "__pk.openGallery('days')", 500),

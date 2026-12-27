@@ -3,13 +3,14 @@ import {SEASONS, seasonOf, yearOf} from '../levels.js';
 import {$, DEV, plural, reduceMotion} from './util.js';
 import {addCoins, showGain, syncCoins} from './economy.js';
 import {BLOTS, I} from './icons.js';
-import {BOOSTERS, BOOST_FROM, CHEST_REWARD, CHEST_SIZE, CUPS, LEVELS, MONTHS_NOM, PRICES, RULES, STREAK_STEPS, dateOf, dayTitle, gnum, levelCfg, todayKey} from './config.js';
+import {AD_HINT_GAP, BOOSTS_SOLD, BOOST_FROM, CHEST_REWARD, CHEST_SIZE, CUPS, LEVELS, MONTHS_NOM, PRICES, RULES, STREAK, dateOf, dayTitle, gnum, levelCfg, todayKey} from './config.js';
 import {boostIcon, closePopup, coinIc, iconBtn, openPopup, previewCanvas, starsRow, streakHTML, tierSub} from './ui.js';
 import {goNext, mapToast, nextOf, renderChest, renderMap, renderSide, showMap} from './map.js';
 import {CHAPTERS, dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, persist, resetSave, save, starsOf} from './save.js';
 import {confetti, confettiAt} from './fx.js';
-import {G, act, burnStreak, continueGame, openedCount, resetTutorial, restartCurrent, startDaily, startLevel, streakAtStake, updateHUD} from './game.js';
+import {G, act, burnStreak, canReviveForAd, gameActive, giveUp, openedCount, resetTutorial, restartCurrent, reviveForAd, reviveForCoins, revivePrice, startDaily, startLevel, streakAtStake, updateHUD, useHint} from './game.js';
+import {adReady, showAd, sinceAd} from './ads.js';
 import {later} from './session.js';
 import {LETTERS, LOTS, LOT_STEPS} from './world.js';
 import {improve, lotState, putVariant, stepPrice} from './lots.js';
@@ -28,10 +29,10 @@ export function openLevel(ch, lvl){
       ${best ? `<p class="pname">«${levelName(ch, lvl)}»</p>` : ''}
       <div class="facts">${I.grid}<span>${cfg.cols}×${cfg.rows}</span><i></i>${BLOTS[1]}<span>${cfg.mines}</span><i></i>${I.heart}<span>${cfg.hearts}</span></div>
       ${rule ? `<div class="rule"><b>${ch === 0 && lvl === 1 ? 'Как играть' : 'Новое правило'}</b>${rule}</div>` : ''}
-      ${withBoost ? `<div class="boostbox">${streakHTML()}<div class="boosts">${BOOSTERS.map(b => `<button class="boost${free.includes(b.id) ? ' free on' : ''}" data-b="${b.id}" aria-pressed="${free.includes(b.id)}" aria-label="${b.name}. ${b.desc}">
+      ${withBoost ? `<div class="boostbox">${streakHTML()}<div class="boosts">${BOOSTS_SOLD.map(b => `<button class="boost${free.includes(b.id) ? ' free on' : ''}" data-b="${b.id}" aria-pressed="${free.includes(b.id)}" aria-label="${b.name}. ${b.desc}">
         <span class="bi">${boostIcon(b.id)}</span><span class="bn">${b.name}</span><span class="bp">${free.includes(b.id) ? I.flame : `${coinIc}${b.price}`}</span><span class="tick">${I.check}</span></button>`).join('')}</div></div>` : ''}`,
     primary:{label:'Играть', onClick:() => {
-      const cost = BOOSTERS.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
+      const cost = BOOSTS_SOLD.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
       if (cost){ save.coins -= cost; persist(); syncCoins(); }
       startLevel(ch, lvl, [...picked]);
     }}
@@ -40,16 +41,16 @@ export function openLevel(ch, lvl){
   if (!withBoost) return;
   const play = p.querySelector('.pactions .btn.primary');
   const refresh = () => {
-    const cost = BOOSTERS.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
+    const cost = BOOSTS_SOLD.filter(b => picked.has(b.id) && !free.includes(b.id)).reduce((a, b) => a + b.price, 0);
     play.innerHTML = cost ? `Играть · ${coinIc} ${cost}` : 'Играть';
     p.querySelectorAll('.boost').forEach(el => {
-      const b = BOOSTERS.find(x => x.id === el.dataset.b), on = picked.has(b.id);
+      const b = BOOSTS_SOLD.find(x => x.id === el.dataset.b), on = picked.has(b.id);
       el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on));
       el.classList.toggle('poor', !on && !free.includes(b.id) && cost + b.price > save.coins);
     });
   };
   p.querySelectorAll('.boost').forEach(el => el.addEventListener('click', () => {
-    const b = BOOSTERS.find(x => x.id === el.dataset.b);
+    const b = BOOSTS_SOLD.find(x => x.id === el.dataset.b);
     if (free.includes(b.id)) return;
     if (!picked.has(b.id) && el.classList.contains('poor')){ sNudge(); el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); return; }
     sClick(); picked.has(b.id) ? picked.delete(b.id) : picked.add(b.id);
@@ -65,8 +66,8 @@ export function openWin({stars, reward, cup}){
       ${starsRow(stars, 'big')}${stars === 3 ? '<div class="perfect">Без ошибок!</div>' : ''}
       <div class="preview"><canvas></canvas></div>
       <p class="pname">«${G.name}»</p>
-      <div class="wells"><span class="well big" id="rewardBox">${I.coin}<span id="rewardN">+0</span></span></div>
-      ${!isDaily && G.fresh && save.streak ? streakHTML(save.streak <= STREAK_STEPS.length ? save.streak - 1 : -1) : ''}
+      ${reward ? `<div class="wells"><span class="well big" id="rewardBox">${I.coin}<span id="rewardN">+0</span></span></div>` : ''}
+      ${!isDaily && G.fresh && save.streak ? streakHTML(save.streak <= STREAK.length ? save.streak - 1 : -1) : ''}
       ${cup ? `<div class="cupwin">${cupIcon(CUPS.indexOf(cup) + 1)}<span><b>${cup.name}!</b>За ${CUPS.indexOf(cup) === 2 ? 'все дни' : cup.n + ' дней'} месяца +${cup.coins} монет</span></div>` : ''}`,
     primary: isDaily ? {label:'Календарь', onClick:() => { closePopup(true); showMap(); openCalendar(G.dk); }}
            : !isDaily && G.fresh && G.lvl === LEVELS ? {label:'Дальше', onClick:() => openChapterDone(G.ch, nx)}
@@ -74,6 +75,7 @@ export function openWin({stars, reward, cup}){
   });
   previewCanvas(p, G.art, false);
   if (stars === 3 || cup) later(reduceMotion ? 0 : 700, () => confetti(cup ? 150 : 90));
+  if (!reward) return;   // won again without a new star
   const rn = p.querySelector('#rewardN'), t0 = performance.now() + (reduceMotion ? 0 : 900);
   const tick = now => { const k = Math.max(0, Math.min(1, (now - t0) / 900)); rn.textContent = '+' + Math.round(reward * k); if (k < 1) requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
@@ -94,19 +96,29 @@ export function openChapterDone(ch, nx){
   p.querySelectorAll('.mt canvas').forEach((c, k) => paintThumb(c, levelArt(ch, k + 1), tw, th));
   sWin(); musicDuck(3); setTimeout(() => confetti(160), reduceMotion ? 0 : 1100);
 }
+const openedBar = () => { const pct = Math.round(openedCount() / (G.N - G.M) * 100); return `<p>Картина проявлена на ${pct}%</p><div class="bar"><i style="width:${pct}%"></i></div>`; };
+const ic = svg => svg.replace('<svg', '<svg class="i"');
+// The button of an ad says both things: that it is an ad and what it gives.
+const forAd = gift => `${ic(I.ad)} +1 ${ic(gift)} за рекламу`;
+// The last life is gone, but the board can go on: one life for an ad (once on a board) or for coins (dearer each time).
+export function openRevive(){
+  const price = revivePrice(), ad = canReviveForAd(), rich = save.coins >= price;
+  const coins = {label:`+1 за ${coinIc} ${price}`, onClick:reviveForCoins}, no = {label:'Сдаться', onClick:giveUp};
+  const p = openPopup({
+    title:'Ещё одна жизнь?', tier:G.cfg.tier, closable:false,
+    html:`<div class="hero offer" aria-hidden="true">${I.heart}</div>${openedBar()}
+      ${G.streakBefore ? `<div class="warn">${I.flame}<span>Продолжите, чтобы сохранить серию побед: ${G.streakBefore}</span></div>` : ''}`,
+    primary:ad ? {label:forAd(I.heart), onClick:reviveForAd} : coins,
+    row:ad && rich ? [coins, no] : [no]
+  });
+  if (!(ad && rich)) p.querySelector('.btn-row').classList.add('one');
+}
 export function openLose(){
-  const pct = Math.round(openedCount() / (G.N - G.M) * 100), can = save.coins >= PRICES.heart, burns = G.streakBefore > 0;
   openPopup({
     title:'Жизни закончились', tier:G.cfg.tier, closable:false,
-    html:`
-      <div class="hero broken" aria-hidden="true"><span class="half">${I.heartOff}</span><span class="half r">${I.heartOff}</span></div>
-      <p>Картина проявлена на ${pct}%</p>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      ${burns ? `<div class="warn">${I.flame}<span>${can ? 'Продолжите, чтобы сохранить серию побед' : 'Серия побед сгорит'}: ${G.streakBefore}</span></div>` : ''}
-      <p>${can ? 'Продолжите с того же места с одной жизнью.' : `Чтобы продолжить, нужно ${PRICES.heart} монет. Можно начать уровень заново.`}</p>`,
-    // With coins: «+1 life» and under it «Again» and «Map» side by side; without: «Again» (coloured) and «Map» side by side.
-    primary: can ? {label:`${I.heart.replace('<svg', '<svg class="i"')} +1 за ${coinIc} ${PRICES.heart}`, onClick:continueGame} : null,
-    row:[{label:'Заново', primary:!can, onClick:restartCurrent}, {label:'На карту', onClick:() => { closePopup(true); showMap(); }}]
+    html:`<div class="hero broken" aria-hidden="true"><span class="half">${I.heartOff}</span><span class="half r">${I.heartOff}</span></div>${openedBar()}
+      ${G.streakBefore ? `<div class="warn">${I.flame}<span>Серия побед сгорела: ${G.streakBefore}</span></div>` : ''}`,
+    row:[{label:'Заново', primary:true, onClick:restartCurrent}, {label:'На карту', onClick:() => { closePopup(true); showMap(); }}]
   });
 }
 /* Calendar of daily pictures with the monthly cups */
@@ -206,14 +218,24 @@ function openPicture(src){
 }
 const SHOP = [{id:'h1', n:1, price:PRICES.hint1, name:'1 подсказка'}, {id:'h3', n:3, price:PRICES.hint3, name:'3 подсказки', tag:'Выгодно'}];
 export function openShop(){
+  const wait = () => Math.ceil((AD_HINT_GAP - sinceAd('hint')) / 1000), label = () => wait() > 0 ? `${ic(I.ad)} Через ${wait()} с` : forAd(I.bulb);
   const p = openPopup({
     title:'Подсказки',
     html:`
       <p>Подсказки закончились. Подсказка покажет клетку, которую можно безопасно открыть.</p>
       <div class="shop">${SHOP.map(it => `<div class="item">${it.tag ? `<span class="tag">${it.tag}</span>` : ''}${I.bulb}<b>${it.name}</b><button class="btn primary sm" data-buy="${it.id}">${coinIc} ${it.price}</button></div>`).join('')}</div>
-      <div class="wells"><span class="well">${I.coin}${save.coins}</span></div>`
+      <div class="wells"><span class="well">${I.coin}${save.coins}</span></div>`,
+    primary:adReady() ? {label:label(), disabled:wait() > 0, onClick:hintForAd} : null
   });
   p.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { sClick(); openConfirm(SHOP.find(x => x.id === b.dataset.buy)); }));
+  const b = p.querySelector('.pactions .btn.primary'); if (!b || !b.disabled) return;
+  const t = setInterval(() => { b.innerHTML = label(); b.disabled = wait() > 0; if (!b.disabled || !b.isConnected) clearInterval(t); }, 500);
+}
+// The player asked for a hint and had none: after the ad it is used at once.
+async function hintForAd(){
+  const g = G; if (!await showAd('hint')) return;
+  save.hints++; persist(); closePopup(true);
+  if (G && G === g && gameActive() && !G.over){ updateHUD(); act(); useHint(); }
 }
 const lack = price => { const n = price - save.coins; return `<p>Не хватает ${n} ${plural(n, 'монеты', 'монет', 'монет')}. Проходите уровни и открывайте сундуки.</p>`; };
 function openConfirm(it){

@@ -1,6 +1,6 @@
 /* «Под клетками» — what the player keeps between visits (save object) and progress questions (stars, open levels, chest). */
 import * as L from '../levels.js';
-import {BOOSTERS, CHEST_SIZE, LEVELS, STREAK_STEPS} from './config.js';
+import {CHEST_SIZE, LEVELS, STREAK} from './config.js';
 import {LOTS, LOT_STEPS} from './world.js';
 import {DEV, store} from './util.js';
 
@@ -90,7 +90,7 @@ export function resetSave(){
   Object.assign(save, fresh(), {sound, music});
   persist();
 }
-export const freeBoosts = () => BOOSTERS.filter((b, k) => save.streak >= STREAK_STEPS[k]).map(b => b.id);
+export const freeBoosts = () => STREAK.filter(b => save.streak >= b.streak).map(b => b.id);
 const unlocked = () => DEV && save.unlockAll;   // the dev switch is kept in the save but works only in dev mode
 export const dailyOpen = () => unlocked() || isDone(0, 3);
 export const key = (ch, lvl) => `${ch}-${lvl}`;
