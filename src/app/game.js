@@ -4,6 +4,7 @@ import * as L from '../levels.js';
 import {$, $$, circ, fmtTime, pick, reduceMotion, rnd, rrect, shade} from './util.js';
 import {renderCoins, showFound, syncCoins} from './economy.js';
 import {adReady, showAd} from './ads.js';
+import {paused} from './platform.js';
 import {BLOTS, GHOSTS, I, INK} from './icons.js';
 import {AD_REVIVES, BLOT, BOOST_FROM, CUPS, FLAG, HIDDEN, OPEN, PRICES, dailyCfg, dayTitle, gnum, levelCfg} from './config.js';
 import {confetti} from './fx.js';
@@ -559,7 +560,7 @@ export function updateHUD(){
 function renderTime(){ if (G) $('#timeHud').innerHTML = `${I.clock}<span>${fmtTime(G.elapsed)}</span>`; }
 setInterval(() => {
   const now = performance.now(), dt = now - lastTick; lastTick = now;
-  if (!G || !G.started || G.over || !gameActive() || !$('#modal').hidden || document.hidden) return;
+  if (!G || !G.started || G.over || !gameActive() || !$('#modal').hidden || document.hidden || paused) return;
   G.elapsed += dt; renderTime();
   if (hinting) return;
   const idle = now - lastAct;

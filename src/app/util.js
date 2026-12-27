@@ -8,9 +8,12 @@ export const $$ = s => [...document.querySelectorAll(s)];
 const params = new URLSearchParams(location.search);
 export const DEV = params.has('dev');
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A browser may refuse localStorage (a private window, a game inside another site): then values live until the page is closed.
+const mem = {};
 export const store = {
-  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
-  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+  get(k, d){ try{ const v = k in mem ? mem[k] : localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ const s = JSON.stringify(v); try{ localStorage.setItem(k, s); delete mem[k]; }catch(e){ mem[k] = s; } },
+  drop(k){ delete mem[k]; try{ localStorage.removeItem(k); }catch{ /* refused */ } }
 };
 export const mulberry32 = E.mulberry32;
 export const pick = (r, a) => a[Math.floor(r() * a.length)];

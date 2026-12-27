@@ -2,6 +2,7 @@
 import * as L from '../levels.js';
 import {CHEST_SIZE, LEVELS, STREAK} from './config.js';
 import {LOTS, LOT_STEPS} from './world.js';
+import {saveSoon} from './platform.js';
 import {DEV, store} from './util.js';
 
 /* =========================================================
@@ -82,7 +83,7 @@ function load(){
 }
 const loaded = load();
 export const save = loaded.data;
-export function persist(){ if (!readOnly) store.set(SAVE_KEY, {v:SAVE_V, ...save}); }
+export function persist(){ if (!readOnly){ store.set(SAVE_KEY, {v:SAVE_V, ...save}); saveSoon(); } }
 if (loaded.write) persist();
 // Dev: start over. Settings (sound, music) stay.
 export function resetSave(){

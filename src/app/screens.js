@@ -10,7 +10,7 @@ import {CHAPTERS, dailyArt, levelArt, levelName, paintArt} from './art.js';
 import {chestFill, chestReady, dailyOpen, freeBoosts, frontier, key, levelOpen, persist, resetSave, save, starsOf} from './save.js';
 import {confetti, confettiAt} from './fx.js';
 import {G, act, burnStreak, canReviveForAd, gameActive, giveUp, openedCount, resetTutorial, restartCurrent, reviveForAd, reviveForCoins, revivePrice, startDaily, startLevel, streakAtStake, updateHUD, useHint} from './game.js';
-import {adReady, showAd, sinceAd} from './ads.js';
+import {adBreak, adReady, showAd, sinceAd} from './ads.js';
 import {later} from './session.js';
 import {resetStats, stats, statsTable, statsText, tally} from './stats.js';
 import {LETTERS, LOTS, LOT_STEPS} from './world.js';
@@ -72,7 +72,7 @@ export function openWin({stars, reward, cup}){
       ${cup ? `<div class="cupwin">${cupIcon(CUPS.indexOf(cup) + 1)}<span><b>${cup.name}!</b>За ${CUPS.indexOf(cup) === 2 ? 'все дни' : cup.n + ' дней'} месяца +${cup.coins} монет</span></div>` : ''}`,
     primary: isDaily ? {label:'Календарь', onClick:() => { closePopup(true); showMap(); openCalendar(G.dk); }}
            : !isDaily && G.fresh && G.lvl === LEVELS ? {label:'Дальше', onClick:() => openChapterDone(G.ch, nx)}
-           : nx ? {label:'Дальше', onClick:() => goNext(nx)} : {label:'На карту', onClick:() => { closePopup(true); showMap(); }}
+           : nx ? {label:'Дальше', onClick:() => adBreak(gnum(G.ch, G.lvl), () => goNext(nx))} : {label:'На карту', onClick:() => { closePopup(true); showMap(); }}
   });
   previewCanvas(p, G.art, false);
   if (stars === 3 || cup) later(reduceMotion ? 0 : 700, () => confetti(cup ? 150 : 90));
@@ -90,7 +90,7 @@ export function openChapterDone(ch, nx){
   const p = openPopup({
     title:`Глава «${CHAPTERS[ch].name}» пройдена!`, closable:false,
     html:`<div class="mosaic">${Array.from({length:LEVELS}, (_, k) => `<div class="mt" style="animation-delay:${(.15 + k * .09).toFixed(2)}s"><canvas></canvas></div>`).join('')}${letter ? `<div class="letter"><p>${letter}</p>${I.dot}</div>` : ''}</div>`,
-    primary:{label:'Дальше', onClick:() => { if (!read){ turn(); return; } if (nx) goNext(nx); else { closePopup(true); showMap(); } }}
+    primary:{label:'Дальше', onClick:() => { if (!read){ turn(); return; } if (nx) adBreak(gnum(G.ch, G.lvl), () => goNext(nx)); else { closePopup(true); showMap(); } }}
   });
   if (letter) later(3000, () => { if (p.querySelector('.mosaic')) turn(); });
   const tw = Math.floor((Math.min(380, window.innerWidth - 28) - 76) / 4) - 6, th = Math.round(tw * 1.22);

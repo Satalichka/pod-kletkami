@@ -1,5 +1,6 @@
 /* «Под клетками» — sound effects and the generated background music. */
 import {seasonOf} from '../levels.js';
+import {onPause} from './platform.js';
 import {persist, save} from './save.js';
 
 /* =========================================================
@@ -8,12 +9,16 @@ import {persist, save} from './save.js';
 export let soundOn = save.sound;
 export function setSound(on){ soundOn = save.sound = on; persist(); }
 let AC = null, noiseBuf = null, held = false;
-// While an ad is on the screen the game is silent.
-export function holdSound(on){ held = on; on ? musicStop() : musicStart(); }
+// While an ad is on the screen the game is silent. why: who holds the sound; it comes back when nobody does.
+const holders = new Set();
+export function holdSound(on, why = 'ad'){
+  on ? holders.add(why) : holders.delete(why); held = holders.size > 0;
+  if (held) musicStop(); else if (AC) musicStart();   // no AC: not a tap yet, the first one starts the music
+}
 function ac(){
   if (!soundOn || held) return null;
   if (!AC){ try{ AC = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return null; } }
-  if (AC.state === 'suspended') AC.resume();
+  if (AC.state !== 'running') AC.resume();
   return AC;
 }
 export function tone(f, when, dur, type = 'sine', vol = .08, f2 = null){
@@ -56,7 +61,7 @@ const MUSIC = [
 export const mus = {timer:0, next:0, step:0, ch:0, out:null, bus:null, last:0};
 function acRaw(){
   if (!AC){ try{ AC = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return null; } }
-  if (AC.state === 'suspended') AC.resume();
+  if (AC.state !== 'running') AC.resume();
   return AC;
 }
 const mtof = m => 440 * 2 ** ((m - 69) / 12);
@@ -117,3 +122,5 @@ export function setMusic(on){ musicOn = save.music = on; persist(); on ? musicSt
 // Browsers only allow sound after a tap: start the music on the first one.
 addEventListener('pointerdown', () => musicStart(), {passive:true});
 document.addEventListener('visibilitychange', () => { document.hidden ? musicStop() : musicStart(); });
+// Yandex Games stops the game for its own ads too, the first one while the game is still loading.
+onPause(on => holdSound(on, 'platform'));
